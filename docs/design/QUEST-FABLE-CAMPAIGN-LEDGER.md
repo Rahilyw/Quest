@@ -127,11 +127,79 @@ after build 1 finishes and has six cards:
 - M3: generated database types with a CI drift check;
 - M4: Deno tests for the edge functions;
 - Z: an independent security review;
+
+### Continuation — November 20, 2026, build 2 / card M1
+
+- Integration branch `cursor/build-2` cut from `cursor/big-build` @ `e3c8f42` (PR #15 still open to
+  `main`, so base is big-build, not main). Log: [BUILD-2-LOG.md](BUILD-2-LOG.md).
+- Card M1 adds `scripts/db-local/*` and `.github/workflows/db-local.yml`. Clean-install order is
+  the executed CI recipe. **F-005 / DB-01 resolved for local stacks** once that workflow is green;
+  041–044 remain **not applied** on production. No hosted SQL was run. Docker was not running on
+  the agent machine — CI is the evidence.
 - M5: the same proof for 045, on the duo line.
 
 Owner recommendation: hold applying 041–044 to production until M2 is green, so any bug is fixed
 in place. O1, O7 and O8 can go ahead. The Cursor rule now allows in-place fixes to 041–045 only
 while unapplied, and SQL only on the CI local stack.
+
+### Continuation — November 25, 2026, build 3 plan
+
+- Build 2 status: M1–M4 merged on `cursor/build-2` with green CI ([BUILD-2-LOG.md](BUILD-2-LOG.md)).
+  Z and M5 are not started, and the build-2 PR is not open. `main` is still at `7f76a69`.
+- New plan: [BUILD-3-PLAN-2026-11-25.md](BUILD-3-PLAN-2026-11-25.md). It runs in four waves:
+  - Wave 0 closes build 2, and M5 gains a duo dark-launch guard.
+  - Wave 1 is the launch pack: doc truth sweep, App Review pack, one device checklist, map tab
+    audit, admin preview.
+  - Wave 2 is the R1 retention features: flash quests, save for later, streak freeze, photo
+    pre-screen.
+  - Wave 3 is the data-gated work: chains at 35 live quests, leagues at WAU > 100, the quest-log
+    map, TanStack Query, universal links, Android, search and leaderboard scopes.
+- Roles: Claude Code coordinates and runs the SQL-heavy cards through the feature pipeline in
+  worktrees. Cursor builds the UI cards. Reviews run as a Workflow or a fresh chat.
+- Migration numbers reserved: 046 for Z forward fixes, 047 flash, 048 saved quests, 049 streak
+  freeze, 050 photo pre-screen, 051 chains, 052 leagues, 053 leaderboard scopes.
+- The hard-rules file is not updated yet. The coordinator points it at build 3 when Wave 1
+  starts, because Z and M5 still run under the build-2 rules.
+- Next concrete action: Wave 0. Run Z and M5 under the build-2 doc, then open the build-2 PR.
+  The owner answers DB3-1 to DB3-8 in plan §10.
+
+### Continuation — November 25, 2026, Wave 0/1 progress and owner decisions
+
+- Card Z review is published: [SECURITY-REVIEW-2026-11.md](SECURITY-REVIEW-2026-11.md), 32
+  findings. The P0s and P1s are C-1 (selfies), A-1 (proof-photo listing), C-2 (deep-link session
+  swap) and C-3 (shared push token). D-1, account deletion through direct `storage.objects`
+  deletes, is a P0 candidate that a pgTAP test will settle.
+- **Owner decisions, Nov 25, 2026:**
+  - DZ-1: selfies are owner only for R1.
+  - DZ-2: migration 046 is approved for storage and token hardening. It is applied before 045,
+    as a one-time order exception.
+  - DZ-3: the owner will confirm "Confirm email" is on and pre-create the allowlisted admin
+    accounts. Not yet confirmed done.
+- Wave 1 doc cards are done and pushed, not merged: K1 `claude/b3-k1-docs`, K2
+  `claude/b3-k2-review`, K3 `claude/b3-k3-devices`.
+- K2's App Review blockers became card K6 (build-3 plan §12).
+- Owner checks from K2:
+  - the starter quest is on production with no zone (the read-only query is in K2's report);
+  - the dev demo account doesn't exist on production;
+  - deletion has been tried on production before App Review.
+- Cursor is running M5 on `cursor/m5-duo-proof`, then K4, K5 and the Z fixes on
+  `cursor/z-security`.
+- Next concrete action: Cursor finishes the Z fixes and M5. Then the coordinator merges them,
+  opens the build-2 PR (B2), and cuts `cursor/build-3`.
+
+### Continuation — November 29, 2026, B2 and M5 cleared
+
+- The coordinator cleared M5's STOP on `claude/m5-pgtap-fix`, then fast-forwarded
+  `cursor/m5-duo-proof` to `8fc4fd0` with the owner's OK. db-local is green there: pgTAP 64/64,
+  and duo 11/11. One real bug was fixed in place in unapplied 045: the two completion triggers
+  compared `party_id = party_id`. PR #19 stays held.
+- B2: card Z merged into `cursor/build-2` at `d83bbc0`, with CI and db-local green (75/75 pgTAP).
+  The Finish doc steps are done, and the build-2 PR is open against `cursor/big-build`, not
+  merged.
+- The N0 plan is written at `docs/superpowers/plans/2026-11-29-n0-analytics-contract.md` and runs
+  subagent-driven after the build-3 cut.
+- Next concrete action: the owner reviews the build-2 PR. Then the coordinator cuts
+  `cursor/build-3` and merges K1–K5, then `cursor/d-duo` with M5. Each merge needs the owner's OK.
 
 The sections below preserve the Nov 10 campaign record and may contain facts that were true
 only for that session; use the continuation above and linked current docs for present status.

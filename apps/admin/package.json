@@ -5,9 +5,10 @@
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start -p 3000",
-    "test": "node __tests__/pilotFallback.test.js"
+    "test": "node __tests__/pilotFallback.test.js && node __tests__/adminHardening.test.js"
   },
   "dependencies": {
+    "@quest/db-types": "1.0.0",
     "@quest/geofence": "1.0.0",
     "@supabase/ssr": "^0.5.2",
     "@supabase/supabase-js": "^2.39.0",

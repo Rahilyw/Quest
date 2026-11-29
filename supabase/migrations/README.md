@@ -1,6 +1,6 @@
 # Migration index and rollout notes
 
-The baseline schema is `20260619010246_initial_schema.sql`; numbered follow-ups are `002`–`044`.
+The baseline schema is `20260619010246_initial_schema.sql`; numbered follow-ups are `002`–`046` (`045` duo is on the duo line).
 **041–044 are in the checkout only; none has been applied anywhere. Apply them in order
 041 → 042 → 043 → 044, running each file's "Verifying" block before the next.**
 There is no `001_initial_schema.sql`. The Nov 10, 2026 runbook reports the existing Quest project
@@ -21,35 +21,44 @@ versions, and a renamed file would look like a new, unapplied migration there.
 The dependency order is fixed:
 
 1. `20260619010246_initial_schema.sql`
-2. `002` through `040`, ascending
+2. `002` through `046`, ascending (045 is proven separately on the duo line). In production the owner applies 046 before 045 (the one approved order exception, DZ-2); 046 needs only the baseline, 023, 032, 033, 037 and 039
 
-To get that order on a **new, empty** database without touching history on the existing one,
-apply the baseline by hand and record it, then let the CLI do the rest:
+### Executed recipe (local / CI)
+
+**Executed in CI** by `.github/workflows/db-local.yml` → `scripts/db-local/apply.sh` then
+`scripts/db-local/verify.sh`. F-005 / DB-01 is **resolved for local stacks** once that workflow
+is green on the commit that lands this harness.
 
 ```bash
-# 1. Run the baseline against the new database (psql, or paste the file into the SQL editor).
+# Requires Docker. CI runners have it; a laptop only if the daemon is running.
+chmod +x scripts/db-local/apply.sh scripts/db-local/verify.sh
+scripts/db-local/apply.sh    # temp project, supabase start with NO migrations folder,
+                             # psql baseline → 002..046 → seed (badge upserts sanitized)
+scripts/db-local/verify.sh   # supabase/verify/*.sql (human placeholders stripped)
+```
+
+What the harness does:
+
+1. Copies `scripts/db-local/config.toml.template` + `seed.sql` into a temp project **without**
+   a `migrations/` folder, so `supabase start` does not replay filename order.
+2. Applies with `psql -v ON_ERROR_STOP=1`: baseline, then every `NNN_*.sql` with
+   `2 <= NNN <= 46`, then a seed copy that skips badge names already inserted by 019/020.
+3. Prints `applied <file> in <ms>` per file. Extension shims (`uuid-ossp`, `postgis`,
+   `pg_cron`) run first; they mirror what hosted Supabase provides. Migrations 002–040 are
+   never edited.
+
+### New hosted project (owner only, not the existing one)
+
+```bash
 psql "$NEW_DB_URL" -v ON_ERROR_STOP=1 -f supabase/migrations/20260619010246_initial_schema.sql
-
-# 2. Record that version as applied, so the CLI does not try it again after 040.
 npx supabase migration repair --status applied 20260619010246 --db-url "$NEW_DB_URL"
-
-# 3. Dry-run, read the list (it should be 002 to 040 in order), then apply.
 npx supabase db push --db-url "$NEW_DB_URL" --dry-run
 npx supabase db push --db-url "$NEW_DB_URL"
 ```
 
-The new database must start empty of these migrations. `supabase db reset` and a first
-`supabase start` replay the folder in filename order and stop at 002, so they are not a
-clean-install path as the files stand. A working local-stack recipe has not been established.
-
-**Status of this procedure: written from the file dependencies, not executed.** On Nov 11, 2026
-there was no Supabase CLI or `psql` on the working machine and the Docker daemon was not running,
-so no clean install was run and the CLI flags above were not checked against `--help`. Run it
-once against a throwaway database and correct this section if any step differs. Never run it
-against the existing hosted project; that project already has the baseline recorded.
-
-The existing project needs none of this. Its next step is an ordinary, owner-run
-`db push --remote --dry-run` that should list exactly 039 and 040.
+Never run the clean-install path against the existing hosted project; it already has the
+baseline recorded. Owner apply of 041–044 stays on `OWNER-RUNSHEET.md` (dry-run one file at a
+time) after db-local is green.
 
 ## Verifying 039 (profile token privacy)
 
@@ -74,7 +83,7 @@ SELECT grantee, column_name FROM information_schema.column_privileges
 
 ## Verifying 041 (push draining and Sunday recap)
 
-**Status: in checkout, text-checked only.** `apps/mobile/__tests__/pushOutbox.test.js` checks the
+**Status: locally tested (executed on a local stack in CI at `d83bbc0`); not applied.** Text checks also run: `apps/mobile/__tests__/pushOutbox.test.js` checks the
 SQL text, the sender and the mobile route. Nothing in 041 has been executed against a database.
 
 ### Setup the owner does once (after applying 041)
@@ -152,7 +161,7 @@ The drain test with more than 100 rows is in `LAUNCH-RUNBOOK.md` Step 0c.
 
 ## Verifying 043 (XP economy events)
 
-**Status: in checkout, text-checked only.** `apps/mobile/__tests__/xpEvents.test.js` checks the
+**Status: locally tested (executed on a local stack in CI at `d83bbc0`); not applied.** Text checks also run: `apps/mobile/__tests__/xpEvents.test.js` checks the
 SQL text and mirrors the multiplier rule in JS. Nothing in 043 has been executed against a
 database. Apply 041 first: 043 redefines `enqueue_week_recap()` and writes `win_back` outbox rows.
 
@@ -211,7 +220,7 @@ BEGIN;
 INSERT INTO xp_events (kind, multiplier, label, starts_at, ends_at, created_by)
 VALUES ('multiplier', 2, 'verify', now() - interval '1 minute', now() + interval '1 hour', 'verify');
 INSERT INTO completions (user_id, quest_id, photo_url, lat, lng, gps_accuracy)
-SELECT '<test-player-1>', q.id, 'verify', q.lat, q.lng, 5 FROM quests q WHERE q.id = '<old-quest-id>'
+SELECT '<test-player-1>', q.id, 'https://example.invalid/proof-photos/<test-player-1>/' || q.id || '/verify.jpg', q.lat, q.lng, 5 FROM quests q WHERE q.id = '<old-quest-id>'
 RETURNING xp_awarded, xp_reason;
 -- expect: 2 × that quest's xp_reward, reason 'weekend'
 -- (pick a quest that started more than 7 days ago, or it may also get first-finisher)
@@ -224,7 +233,7 @@ INSERT INTO xp_events (kind, multiplier, label, starts_at, ends_at, created_by) 
 INSERT INTO xp_events (kind, multiplier, quest_id, label, starts_at, ends_at, created_by) VALUES
   ('multiplier', 1.5, '<old-quest-id>', 'verify quest', now() - interval '1 minute', now() + interval '1 hour', 'verify');
 INSERT INTO completions (user_id, quest_id, photo_url, lat, lng, gps_accuracy)
-SELECT '<test-player-2>', q.id, 'verify', q.lat, q.lng, 5 FROM quests q WHERE q.id = '<old-quest-id>'
+SELECT '<test-player-2>', q.id, 'https://example.invalid/proof-photos/<test-player-2>/' || q.id || '/verify.jpg', q.lat, q.lng, 5 FROM quests q WHERE q.id = '<old-quest-id>'
 RETURNING xp_awarded, xp_reason;   -- expect ×2, 'weekend'
 ROLLBACK;
 
@@ -234,7 +243,7 @@ INSERT INTO xp_events (kind, multiplier, label, starts_at, ends_at, created_by)
 VALUES ('multiplier', 3, 'verify', now() - interval '1 minute', now() + interval '1 hour', 'verify');
 SELECT total_xp FROM profiles WHERE id = '<test-player-3>';                       -- note T0
 INSERT INTO completions (user_id, quest_id, photo_url, lat, lng, gps_accuracy)
-SELECT '<test-player-3>', q.id, 'verify', q.lat, q.lng, 5 FROM quests q WHERE q.id = '<old-quest-id>'
+SELECT '<test-player-3>', q.id, 'https://example.invalid/proof-photos/<test-player-3>/' || q.id || '/verify.jpg', q.lat, q.lng, 5 FROM quests q WHERE q.id = '<old-quest-id>'
 RETURNING id, xp_awarded;                                                          -- note A (= 3 × base)
 SELECT total_xp FROM profiles WHERE id = '<test-player-3>';                       -- expect T0 + A
 UPDATE completions SET status = 'removed' WHERE id = '<id from above>';
@@ -248,36 +257,28 @@ BEGIN;
 INSERT INTO xp_events (kind, multiplier, user_id, label, starts_at, ends_at, created_by)
 VALUES ('win_back', 2, '<test-player-4>', 'verify', now() - interval '1 minute', now() + interval '7 days', 'verify');
 INSERT INTO completions (user_id, quest_id, photo_url, lat, lng, gps_accuracy)
-SELECT '<test-player-4>', q.id, 'verify', q.lat, q.lng, 5 FROM quests q WHERE q.id = '<old-quest-id>'
+SELECT '<test-player-4>', q.id, 'https://example.invalid/proof-photos/<test-player-4>/' || q.id || '/verify.jpg', q.lat, q.lng, 5 FROM quests q WHERE q.id = '<old-quest-id>'
 RETURNING xp_awarded, xp_reason;   -- expect ×2, 'win_back'
 SELECT consumed_at IS NOT NULL FROM xp_events WHERE user_id = '<test-player-4>';   -- expect true
 ROLLBACK;
 ```
 
-**First finisher under two concurrent inserts.** Needs two sessions (two SQL editor tabs, or
-two `psql` windows). Use a quest whose `coalesce(active_from, created_at)` is within the last
-7 days and that has no approved completion yet (create a throwaway test quest).
+**First finisher.** Only the first approved completion of a new quest gets the bonus. One
+session, rolled back, so nothing is left in production. Use a quest whose
+`coalesce(active_from, created_at)` is within the last 7 days and that has no approved
+completion yet, and two different test players (the rate limit is per player). The two-session
+race isn't run here: the advisory lock that serialises it is proven by reading the function, and
+`supabase/tests/043_xp.test.sql` covers first finisher in pgTAP.
 
 ```sql
--- Session A
 BEGIN;
 INSERT INTO completions (user_id, quest_id, photo_url, lat, lng, gps_accuracy)
-SELECT '<test-player-5>', q.id, 'verify', q.lat, q.lng, 5 FROM quests q WHERE q.id = '<new-quest-id>'
+SELECT '<test-player-5>', q.id, 'https://example.invalid/proof-photos/<test-player-5>/' || q.id || '/verify.jpg', q.lat, q.lng, 5 FROM quests q WHERE q.id = '<new-quest-id>'
 RETURNING xp_awarded, xp_reason;   -- expect round(base × 1.5), 'first_finisher'
--- leave open
-
--- Session B (it waits on the advisory lock)
-BEGIN;
 INSERT INTO completions (user_id, quest_id, photo_url, lat, lng, gps_accuracy)
-SELECT '<test-player-6>', q.id, 'verify', q.lat, q.lng, 5 FROM quests q WHERE q.id = '<new-quest-id>'
-RETURNING xp_awarded, xp_reason;
-
--- Session A
-COMMIT;
--- Session B now returns: base, reason NULL (A's row is visible after the lock)
--- Session B
+SELECT '<test-player-6>', q.id, 'https://example.invalid/proof-photos/<test-player-6>/' || q.id || '/verify.jpg', q.lat, q.lng, 5 FROM quests q WHERE q.id = '<new-quest-id>'
+RETURNING xp_awarded, xp_reason;   -- expect base, reason NULL
 ROLLBACK;
--- Clean up A's row: UPDATE completions SET status = 'removed' WHERE ...; then delete the test quest.
 ```
 
 ### Totals
@@ -304,7 +305,7 @@ SELECT count(*) FILTER (WHERE consumed_at IS NULL AND ends_at > now()) AS open_w
 
 ## Verifying 044 (stickers)
 
-**Status: in checkout, text-checked only.** `apps/mobile/__tests__/stickerBoard.test.js`
+**Status: locally tested (executed on a local stack in CI at `d83bbc0`); not applied.** Text checks also run: `apps/mobile/__tests__/stickerBoard.test.js`
 checks the SQL text (numbered 044, no `normalize_completion_on_insert` redefinition, grants,
 definer hygiene) and the board rules. Nothing in 044 has been executed against a database.
 **Requires 043 applied.**
@@ -354,7 +355,7 @@ SELECT pg_get_functiondef(p.oid) LIKE '%xp_awarded%' AS still_stores_award
 -- 1. Verify -> sticker granted (through apply_completion_rewards)
 BEGIN;
 INSERT INTO completions (user_id, quest_id, photo_url, lat, lng, gps_accuracy)
-SELECT '<test-player>', q.id, 'verify', q.lat, q.lng, 5
+SELECT '<test-player>', q.id, 'https://example.invalid/proof-photos/<test-player>/' || q.id || '/verify.jpg', q.lat, q.lng, 5
   FROM quests q WHERE q.cutout_url IS NOT NULL LIMIT 1
 RETURNING id, status, xp_awarded;
 SELECT us.* FROM user_stickers us
@@ -419,11 +420,41 @@ ROLLBACK;
 | `038_completion_secret_columns.sql` | Drops anon/authenticated table SELECT on `completions`, then grants every column except `redemption_code`, `lat`, `lng`, `gps_accuracy` and `reviewed_by`. Owners read their own code via `own_completion_reward` / `own_reward_codes`. Non-sponsored inserts cannot keep a client-supplied code. Streak week uses `America/Vancouver`. A later column on `completions` needs its own GRANT. Runbook reports applied Nov 10, 2026. |
 | `039_profile_push_token_privacy.sql` | SEC-01. Drops anon/authenticated table SELECT on `profiles`, then grants every column except `push_token`. `own_push_enabled()` gives Settings a yes/no for the caller. Own-row `push_token` UPDATE is unchanged. `select=*` on profiles from a client now fails, so ship the client first. A later column on `profiles` needs its own GRANT. **Applied to production Nov 11, 2026; verification checks not yet recorded.** |
 | `040_week_recap.sql` | Spec 06 §2. `own_week_recap(date)` returns the caller's rank, weekly XP, quest count, derived streak and best own place photo for one `America/Vancouver` week (current or previous only). Authenticated only. Recomputed from live rows; no snapshot table. **Applied to production Nov 11, 2026.** |
-| `041_push_outbox_draining.sql` | OPS-01/F-007 and Spec 06 §2. `push_outbox.attempts`, `last_error`, `claimed_at`, `next_attempt_at`; service-role `claim_push_outbox` (`FOR UPDATE SKIP LOCKED`, reclaims claims older than 10 min), `finish_push_outbox`, `release_push_outbox` (backoff, dead letter at 5 attempts). `kind` adds `week_recap`, `win_back`. `invoke_push_outbox_drain()` on a 5-minute pg_cron calls `send-push-outbox` through `pg_net` only when rows are claimable; URL and secret come from Vault (see "Verifying 041"). `week_recap_sends` + `enqueue_week_recap()` on Monday 01:00 and 02:00 UTC with a Sunday 18:00 Victoria guard. **In checkout only; not applied.** |
-| `042_proof_photo_owner_policies.sql` | Plan Phase 1d. UPDATE and DELETE policies on `proof-photos` for the caller's own folder, only for objects none of their completions reference. Lets the submit screen upsert to its fixed per-attempt path and delete a failed attempt's photo (both were RLS no-ops before). **Not applied.** |
-| `043_xp_events.sql` | Spec 06 §3, plan Phase 4a. **Requires 041.** `completions.xp_awarded` (backfilled to `xp_reward`, then NOT NULL) and `xp_reason`, both column-granted. `xp_events` (multiplier / win_back rows; RLS on, no client policies). `normalize_completion_on_insert` keeps 038's logic and stores the award: highest of global/quest event and personal win-back (consumed), first-finisher ×1.5 under an advisory lock, capped at ×3. `apply_completion_rewards(uuid)` pays the stored award (old `(uuid, uuid)` dropped); revoke, `leaderboard`, `own_week_recap`, `enqueue_week_recap` sum `coalesce(xp_awarded, xp_reward)`. `active_xp_boosts()` and `own_completion_reward` (+`xp_awarded`, `xp_reason`) for players. `enqueue_win_back()` + `win_back_sends` on 00:00 and 01:00 UTC with a 17:00 Victoria guard. See "Verifying 043". **In checkout only; not applied.** |
-| `044_stickers.sql` | Card S / BRAND.md §6–§7. **Requires 043.** `quests.cutout_alt` (column-granted); `stickers`, `user_stickers`, `sticker_placements`; sync from `quests.cutout_url`; grant/revoke hooked into 043's `apply_completion_rewards` / `revoke_completion_rewards` (does not redefine `normalize_completion_on_insert` or change `xp_awarded`); badge/season/manual library stickers; placement RLS (owner writes, public pages honour `feed_public` and blocks); 60-sticker board cap. See "Verifying 044". **In checkout only; not applied.** |
+| `041_push_outbox_draining.sql` | OPS-01/F-007 and Spec 06 §2. `push_outbox.attempts`, `last_error`, `claimed_at`, `next_attempt_at`; service-role `claim_push_outbox` (`FOR UPDATE SKIP LOCKED`, reclaims claims older than 10 min), `finish_push_outbox`, `release_push_outbox` (backoff, dead letter at 5 attempts). `kind` adds `week_recap`, `win_back`. `invoke_push_outbox_drain()` on a 5-minute pg_cron calls `send-push-outbox` through `pg_net` only when rows are claimable; URL and secret come from Vault (see "Verifying 041"). `week_recap_sends` + `enqueue_week_recap()` on Monday 01:00 and 02:00 UTC with a Sunday 18:00 Victoria guard. **Locally tested (executed on a local stack in CI at `d83bbc0`); not applied.** |
+| `042_proof_photo_owner_policies.sql` | Plan Phase 1d. UPDATE and DELETE policies on `proof-photos` for the caller's own folder, only for objects none of their completions reference. Lets the submit screen upsert to its fixed per-attempt path and delete a failed attempt's photo (both were RLS no-ops before). **Locally tested (executed on a local stack in CI at `d83bbc0`); not applied.** |
+| `043_xp_events.sql` | Spec 06 §3, plan Phase 4a. **Requires 041.** `completions.xp_awarded` (backfilled to `xp_reward`, then NOT NULL) and `xp_reason`, both column-granted. `xp_events` (multiplier / win_back rows; RLS on, no client policies). `normalize_completion_on_insert` keeps 038's logic and stores the award: highest of global/quest event and personal win-back (consumed), first-finisher ×1.5 under an advisory lock, capped at ×3. `apply_completion_rewards(uuid)` pays the stored award (old `(uuid, uuid)` dropped); revoke, `leaderboard`, `own_week_recap`, `enqueue_week_recap` sum `coalesce(xp_awarded, xp_reward)`. `active_xp_boosts()` and `own_completion_reward` (+`xp_awarded`, `xp_reason`) for players. `enqueue_win_back()` + `win_back_sends` on 00:00 and 01:00 UTC with a 17:00 Victoria guard. See "Verifying 043". **Locally tested (executed on a local stack in CI at `d83bbc0`); not applied.** |
+| `044_stickers.sql` | Card S / BRAND.md §6–§7. **Requires 043.** `quests.cutout_alt` (column-granted); `stickers`, `user_stickers`, `sticker_placements`; sync from `quests.cutout_url`; grant/revoke hooked into 043's `apply_completion_rewards` / `revoke_completion_rewards` (does not redefine `normalize_completion_on_insert` or change `xp_awarded`); badge/season/manual library stickers; placement RLS (owner writes, public pages honour `feed_public` and blocks); 60-sticker board cap. See "Verifying 044". **Locally tested (executed on a local stack in CI at `d83bbc0`); not applied.** |
+| `046_storage_and_token_hardening.sql` | Security review A-1, A-3, C-1, C-3, C-6, K2 (owner approved, DZ-2). **Requires the baseline, 023, 032, 033, 037, 039; independent of 041–045.** Drops the open `proof-photos` SELECT policy (owners only can read or list their own folder; public URLs keep working); proof-photos uploads only into the caller's own folder; `proof-selfies` readable by the owner folder only (drops the 033 viewer policy, revokes client EXECUTE on `can_view_selfie_object`); `profiles.push_token` trigger that rejects anything but `ExponentPushToken[...]` and takes the same token off every other profile; `set_starter_quest` refuses non-anywhere quests. Applied before 045. See "Verifying 046". **Locally tested (executed on a local stack in CI at `d83bbc0`); not applied.** |
 
+## Verifying 046 (storage and token hardening)
+
+**Requires:** the baseline, 023, 032, 033, 037 and 039. It does not need 041–045. The owner
+applies it before TestFlight build #1, which is before 045 (O9b in `OWNER-RUNSHEET.md`).
+**Status: in checkout, proven on the CI local stack only** (`supabase/tests/046_hardening.test.sql`
+and the read-only `supabase/verify/046.sql`). Nothing has been run against production.
+
+Paste `supabase/verify/046.sql` into the Supabase SQL editor after applying 046. It only reads
+the catalog. What each check should show:
+
+- `Anyone can view proof photos` is gone; `Owners can view own proof photos` exists for
+  `authenticated`. No SELECT policy on `storage.objects` mentions `proof-photos` without a
+  folder check.
+- The proof-photos INSERT policy has the folder check.
+- `Viewers can view permitted proof selfies` is gone; `Owners can view own selfie folder`
+  exists. Neither `authenticated` nor `anon` can EXECUTE `can_view_selfie_object`.
+- `trg_profile_push_token` is enabled on `profiles`; its function is a definer with
+  `search_path` set and no client EXECUTE. Clients can still UPDATE `profiles.push_token` and
+  still cannot SELECT it.
+- `set_starter_quest` contains the anywhere-quest guard, stays service-role only, and the
+  current starter has `geofence_type = 'none'`.
+
+Two counts are informational: profiles that already hold a malformed token, and tokens held by
+more than one profile. The trigger checks new writes only, so old rows clear on the next
+registration.
+
+After applying, check the app in this order (runbook Step 5): sign in, submit a quest with a
+photo and a selfie, and open the photo on the quest page. Another player's selfie must not
+show.
 ## Column grants: what a new column needs
 
 `completions` (038) and `profiles` (039) have no table-level SELECT for client roles. A

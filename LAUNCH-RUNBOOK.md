@@ -202,7 +202,7 @@ as a delivered notification: check the phone.
 
 ## Step 0d — XP economy events (migration 043) 🟠
 
-**043 is in the checkout only (not applied, not device-verified).** It stores the XP each
+**043 is locally tested (executed on a local stack in CI at `d83bbc0`); not applied, not device-verified.** It stores the XP each
 completion paid (`completions.xp_awarded`), adds admin double-XP events (`/xp-events` in the
 admin), a first-finisher bonus, and a daily win-back push. See plan Phase 4a in
 `docs/design/NEXT-BUILD-PLAN-2026-11-19.md`.
