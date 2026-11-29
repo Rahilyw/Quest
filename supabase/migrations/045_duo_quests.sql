@@ -235,9 +235,15 @@ SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $$
 BEGIN
+  -- Keep expires_at > created_at (quest_parties_window). When now() equals
+  -- created_at in the same statement, LEAST(expires_at, now()) alone would
+  -- violate the check; bump by 1µs past created_at in that case.
   UPDATE quest_parties
      SET is_open = false,
-         expires_at = LEAST(expires_at, now())
+         expires_at = GREATEST(
+           created_at + interval '1 microsecond',
+           LEAST(expires_at, now())
+         )
    WHERE id = p_party_id
      AND is_open;
 END;
@@ -302,7 +308,10 @@ BEGIN
   -- Close any other open party this player holds.
   UPDATE quest_parties
      SET is_open = false,
-         expires_at = LEAST(expires_at, now())
+         expires_at = GREATEST(
+           created_at + interval '1 microsecond',
+           LEAST(expires_at, now())
+         )
    WHERE created_by = uid
      AND is_open;
 
@@ -402,7 +411,10 @@ BEGIN
   -- Close the joiner's other open party, if any.
   UPDATE quest_parties
      SET is_open = false,
-         expires_at = LEAST(expires_at, now())
+         expires_at = GREATEST(
+           created_at + interval '1 microsecond',
+           LEAST(expires_at, now())
+         )
    WHERE created_by = uid
      AND is_open
      AND id <> party.id;
@@ -584,7 +596,7 @@ DECLARE
   m numeric;
   reason text;
   party_min smallint;
-  party_id uuid;
+  v_party_id uuid;
   member_count integer;
   done_count integer;
   partner_id uuid;
@@ -633,7 +645,7 @@ BEGIN
 
   -- ── Party gate (045). Duo quests need a full open party. ────────────────
   IF coalesce(party_min, 1) >= 2 THEN
-    SELECT p.id INTO party_id
+    SELECT p.id INTO v_party_id
       FROM quest_parties p
       JOIN quest_party_members m ON m.party_id = p.id
      WHERE p.quest_id = NEW.quest_id
@@ -643,17 +655,17 @@ BEGIN
      ORDER BY p.created_at DESC
      LIMIT 1;
 
-    IF party_id IS NULL THEN
+    IF v_party_id IS NULL THEN
       RAISE EXCEPTION 'PARTY_REQUIRED'
         USING ERRCODE = 'check_violation',
               HINT   = 'PARTY_REQUIRED';
     END IF;
 
-    PERFORM pg_advisory_xact_lock(hashtext(party_id::text));
+    PERFORM pg_advisory_xact_lock(hashtext(v_party_id::text));
 
     SELECT count(*)::integer INTO member_count
       FROM quest_party_members
-     WHERE party_id = party_id;
+     WHERE party_id = v_party_id;
 
     IF member_count < 2 THEN
       RAISE EXCEPTION 'PARTY_REQUIRED'
@@ -730,17 +742,17 @@ BEGIN
   NEW.xp_reason := reason;
 
   -- ── Duo bonus on the second member's insert (045). ─────────────────────
-  IF party_id IS NOT NULL THEN
+  IF v_party_id IS NOT NULL THEN
     SELECT count(*)::integer INTO done_count
       FROM quest_party_members
-     WHERE party_id = party_id
+     WHERE party_id = v_party_id
        AND completion_id IS NOT NULL
        AND user_id <> NEW.user_id;
 
     IF done_count >= 1 THEN
       SELECT m.user_id INTO partner_id
         FROM quest_party_members m
-       WHERE m.party_id = party_id
+       WHERE m.party_id = v_party_id
          AND m.user_id <> NEW.user_id
        LIMIT 1;
 
@@ -771,7 +783,7 @@ SECURITY DEFINER
 SET search_path = public, extensions, pg_temp
 AS $$
 DECLARE
-  party_id uuid;
+  v_party_id uuid;
   partner_id uuid;
   partner_completion uuid;
   base_xp integer;
@@ -786,7 +798,7 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  SELECT p.id INTO party_id
+  SELECT p.id INTO v_party_id
     FROM quest_parties p
     JOIN quest_party_members m ON m.party_id = p.id
    WHERE p.quest_id = NEW.quest_id
@@ -796,22 +808,22 @@ BEGIN
    ORDER BY p.created_at DESC
    LIMIT 1;
 
-  IF party_id IS NULL THEN
+  IF v_party_id IS NULL THEN
     RETURN NEW;
   END IF;
 
-  PERFORM pg_advisory_xact_lock(hashtext(('duo:' || party_id::text)));
+  PERFORM pg_advisory_xact_lock(hashtext(('duo:' || v_party_id::text)));
 
   UPDATE quest_party_members
      SET completion_id = NEW.id
-   WHERE party_id = party_id
+   WHERE party_id = v_party_id
      AND user_id = NEW.user_id
      AND completion_id IS NULL;
 
   SELECT m.user_id, m.completion_id
     INTO partner_id, partner_completion
     FROM quest_party_members m
-   WHERE m.party_id = party_id
+   WHERE m.party_id = v_party_id
      AND m.user_id <> NEW.user_id
    LIMIT 1;
 
