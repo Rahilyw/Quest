@@ -112,7 +112,8 @@ BEGIN
   PERFORM tests.clear_auth();
 
   UPDATE quest_parties
-     SET expires_at = now() - interval '1 minute'
+     SET created_at = now() - interval '2 hours',
+         expires_at = now() - interval '1 minute'
    WHERE quest_parties.code = v_code;
 
   PERFORM tests.act_as(b);
