@@ -74,16 +74,16 @@ DO $$
 DECLARE
   a uuid;
   q uuid;
-  code text;
+  v_code text;
 BEGIN
   a := tests.make_user('self');
   q := tests.make_quest_none(50);
   UPDATE quests SET min_party_size = 2 WHERE id = q;
 
   PERFORM tests.act_as(a);
-  SELECT (create_party(q)->>'code') INTO code;
+  SELECT (create_party(q)->>'code') INTO v_code;
   BEGIN
-    PERFORM join_party(code);
+    PERFORM join_party(v_code);
     RAISE EXCEPTION 'PARTY_SELF expected';
   EXCEPTION
     WHEN check_violation THEN
@@ -101,23 +101,23 @@ DECLARE
   a uuid;
   b uuid;
   q uuid;
-  code text;
+  v_code text;
 BEGIN
   a := tests.make_user('exp_a');
   b := tests.make_user('exp_b');
   q := tests.make_quest_none(50);
   UPDATE quests SET min_party_size = 2 WHERE id = q;
   PERFORM tests.act_as(a);
-  SELECT (create_party(q)->>'code') INTO code;
+  SELECT (create_party(q)->>'code') INTO v_code;
   PERFORM tests.clear_auth();
 
   UPDATE quest_parties
      SET expires_at = now() - interval '1 minute'
-   WHERE quest_parties.code = code;
+   WHERE quest_parties.code = v_code;
 
   PERFORM tests.act_as(b);
   BEGIN
-    PERFORM join_party(code);
+    PERFORM join_party(v_code);
     RAISE EXCEPTION 'PARTY_EXPIRED expected';
   EXCEPTION
     WHEN check_violation THEN
@@ -156,7 +156,7 @@ DECLARE
   a uuid;
   b uuid;
   q uuid;
-  code text;
+  v_code text;
   c_a uuid;
   c_b uuid;
   xp_a int;
@@ -174,10 +174,10 @@ BEGIN
   UPDATE quests SET min_party_size = 2, geofence_type = 'none' WHERE id = q;
 
   PERFORM tests.act_as(a);
-  SELECT (create_party(q)->>'code') INTO code;
+  SELECT (create_party(q)->>'code') INTO v_code;
   PERFORM tests.clear_auth();
   PERFORM tests.act_as(b);
-  PERFORM join_party(code);
+  PERFORM join_party(v_code);
   PERFORM tests.clear_auth();
 
   c_a := tests.insert_completion(a, q);
@@ -209,7 +209,7 @@ DECLARE
   a uuid;
   b uuid;
   q uuid;
-  code text;
+  v_code text;
   c_a uuid;
   c_b uuid;
   xp_b int;
@@ -224,10 +224,10 @@ BEGIN
   UPDATE quests SET min_party_size = 2 WHERE id = q;
 
   PERFORM tests.act_as(a);
-  SELECT (create_party(q)->>'code') INTO code;
+  SELECT (create_party(q)->>'code') INTO v_code;
   PERFORM tests.clear_auth();
   PERFORM tests.act_as(b);
-  PERFORM join_party(code);
+  PERFORM join_party(v_code);
   PERFORM tests.clear_auth();
 
   c_a := tests.insert_completion(a, q);
@@ -246,7 +246,7 @@ DECLARE
   a uuid;
   b uuid;
   q uuid;
-  code text;
+  v_code text;
   c_a uuid;
   c_b uuid;
   xp_before int;
@@ -263,10 +263,10 @@ BEGIN
   UPDATE quests SET min_party_size = 2 WHERE id = q;
 
   PERFORM tests.act_as(a);
-  SELECT (create_party(q)->>'code') INTO code;
+  SELECT (create_party(q)->>'code') INTO v_code;
   PERFORM tests.clear_auth();
   PERFORM tests.act_as(b);
-  PERFORM join_party(code);
+  PERFORM join_party(v_code);
   PERFORM tests.clear_auth();
 
   c_a := tests.insert_completion(a, q);
@@ -294,7 +294,7 @@ DECLARE
   partners uuid[] := ARRAY[]::uuid[];
   i int;
   q uuid;
-  code text;
+  v_code text;
   partner uuid;
   n int;
   badge_id uuid;
@@ -315,10 +315,10 @@ BEGIN
     UPDATE quests SET min_party_size = 2 WHERE id = q;
 
     PERFORM tests.act_as(creator);
-    SELECT (create_party(q)->>'code') INTO code;
+    SELECT (create_party(q)->>'code') INTO v_code;
     PERFORM tests.clear_auth();
     PERFORM tests.act_as(partner);
-    PERFORM join_party(code);
+    PERFORM join_party(v_code);
     PERFORM tests.clear_auth();
 
     PERFORM tests.insert_completion(creator, q);
@@ -340,7 +340,7 @@ DECLARE
   u uuid;
   q uuid;
   i int;
-  code text;
+  v_code text;
   quests uuid[] := ARRAY[]::uuid[];
 BEGIN
   u := tests.make_user('rate');
@@ -356,11 +356,11 @@ BEGIN
   -- Each create must insert a new quest_parties row (reuse on the same quest
   -- would not bump the rate counter). Use a fresh duo quest each time.
   FOR i IN 1..10 LOOP
-    SELECT (create_party(quests[i])->>'code') INTO code;
+    SELECT (create_party(quests[i])->>'code') INTO v_code;
   END LOOP;
 
   BEGIN
-    SELECT (create_party(quests[11])->>'code') INTO code;
+    SELECT (create_party(quests[11])->>'code') INTO v_code;
     RAISE EXCEPTION 'PARTY_RATE_LIMITED expected on 11th create';
   EXCEPTION
     WHEN check_violation THEN
