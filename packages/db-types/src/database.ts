@@ -2224,12 +2224,6 @@ export type Database = {
         }
         Returns: boolean
       }
-      create_party: {
-        Args: {
-          p_quest_id: string
-        }
-        Returns: Json
-      }
       casts_are: {
         Args: {
           "": string[]
@@ -2264,6 +2258,12 @@ export type Database = {
           title: string
           user_id: string
         }[]
+      }
+      close_party: {
+        Args: {
+          p_party_id: string
+        }
+        Returns: undefined
       }
       col_is_null:
         | {
@@ -2312,6 +2312,12 @@ export type Database = {
             }
             Returns: string
           }
+      create_party: {
+        Args: {
+          p_quest_id: string
+        }
+        Returns: Json
+      }
       delete_own_account: {
         Args: Record<PropertyKey, never>
         Returns: undefined
@@ -2465,6 +2471,7 @@ export type Database = {
           p_max_streak: number
           p_main_character: boolean
           p_rank: number
+          p_recruits?: number
         }
         Returns: boolean
       }
@@ -2514,6 +2521,10 @@ export type Database = {
         Args: {
           "": unknown[]
         }
+        Returns: string
+      }
+      generate_party_code: {
+        Args: Record<PropertyKey, never>
         Returns: string
       }
       generate_redemption_code: {
@@ -3513,6 +3524,12 @@ export type Database = {
       party_code_alphabet: {
         Args: Record<PropertyKey, never>
         Returns: string
+      }
+      party_rate_limit_ok: {
+        Args: {
+          p_user_id: string
+        }
+        Returns: boolean
       }
       pass:
         | {
@@ -5955,7 +5972,12 @@ export type Database = {
         | "spam"
         | "other"
       report_status: "open" | "dismissed" | "actioned"
-      social_notification_type: "like" | "comment" | "reply" | "follow"
+      social_notification_type:
+        | "like"
+        | "comment"
+        | "reply"
+        | "follow"
+        | "duo_bonus"
       suggestion_status: "submitted" | "accepted" | "rejected"
     }
     CompositeTypes: {
@@ -6111,7 +6133,13 @@ export const Constants = {
         "other",
       ],
       report_status: ["open", "dismissed", "actioned"],
-      social_notification_type: ["like", "comment", "reply", "follow"],
+      social_notification_type: [
+        "like",
+        "comment",
+        "reply",
+        "follow",
+        "duo_bonus",
+      ],
       suggestion_status: ["submitted", "accepted", "rejected"],
     },
   },
