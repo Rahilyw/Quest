@@ -298,14 +298,14 @@ DECLARE
   v_code text;
   partner uuid;
   n int;
-  badge_id uuid;
+  v_badge_id uuid;
 BEGIN
   creator := tests.make_user('rec_c');
   UPDATE profiles SET created_at = now() - interval '30 days' WHERE id = creator;
   UPDATE auth.users SET created_at = now() - interval '30 days' WHERE id = creator;
 
-  SELECT id INTO badge_id FROM badges WHERE name = 'Recruiter' LIMIT 1;
-  IF badge_id IS NULL THEN
+  SELECT id INTO v_badge_id FROM badges WHERE name = 'Recruiter' LIMIT 1;
+  IF v_badge_id IS NULL THEN
     RAISE EXCEPTION 'Recruiter badge missing from seed/045';
   END IF;
 
@@ -334,7 +334,7 @@ BEGIN
 
   SELECT count(*)::int INTO n
     FROM user_badges
-   WHERE user_id = creator AND badge_id = badge_id;
+   WHERE user_id = creator AND badge_id = v_badge_id;
   IF n < 1 THEN
     RAISE EXCEPTION 'Recruiter badge should unlock after 3 recruits, got %', n;
   END IF;
