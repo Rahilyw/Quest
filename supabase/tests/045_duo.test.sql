@@ -324,6 +324,12 @@ BEGIN
 
     PERFORM tests.insert_completion(creator, q);
     PERFORM tests.insert_completion(partner, q);
+
+    -- The creator finishes three quests here; keep them outside the
+    -- 2-per-10-minutes completion limit (017) so the loop isn't RATE_LIMITED.
+    UPDATE completions
+       SET completed_at = completed_at - interval '1 hour'
+     WHERE user_id = creator;
   END LOOP;
 
   SELECT count(*)::int INTO n
