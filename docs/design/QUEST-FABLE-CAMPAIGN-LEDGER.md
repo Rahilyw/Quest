@@ -187,6 +187,20 @@ while unapplied, and SQL only on the CI local stack.
 - Next concrete action: Cursor finishes the Z fixes and M5. Then the coordinator merges them,
   opens the build-2 PR (B2), and cuts `cursor/build-3`.
 
+### Continuation — November 29, 2026, B2 and M5 cleared
+
+- The coordinator cleared M5's STOP on `claude/m5-pgtap-fix`, then fast-forwarded
+  `cursor/m5-duo-proof` to `8fc4fd0` with the owner's OK. db-local is green there: pgTAP 64/64,
+  and duo 11/11. One real bug was fixed in place in unapplied 045: the two completion triggers
+  compared `party_id = party_id`. PR #19 stays held.
+- B2: card Z merged into `cursor/build-2` at `d83bbc0`, with CI and db-local green (75/75 pgTAP).
+  The Finish doc steps are done, and the build-2 PR is open against `cursor/big-build`, not
+  merged.
+- The N0 plan is written at `docs/superpowers/plans/2026-11-29-n0-analytics-contract.md` and runs
+  subagent-driven after the build-3 cut.
+- Next concrete action: the owner reviews the build-2 PR. Then the coordinator cuts
+  `cursor/build-3` and merges K1–K5, then `cursor/d-duo` with M5. Each merge needs the owner's OK.
+
 The sections below preserve the Nov 10 campaign record and may contain facts that were true
 only for that session; use the continuation above and linked current docs for present status.
 
