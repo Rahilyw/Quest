@@ -90,6 +90,7 @@ export default function ThisWeekScreen() {
           ) : null}
         </View>
         <CitySheet
+          state={week.loading ? 'loading' : week.error ? 'error' : 'ready'}
           notes={week.notes}
           todayCount={week.todayCount}
           bottomInset={insets.bottom + TAB_BAR_CLEARANCE}

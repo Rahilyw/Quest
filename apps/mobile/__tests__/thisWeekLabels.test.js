@@ -15,6 +15,9 @@ const {
   xpChipLabel,
   durationTail,
   greetingLine,
+  sentenceJoiner,
+  cityEmptyLine,
+  standingFallback,
 } = require(path.join(__dirname, '../lib/thisWeekLabels.js'))
 
 const NB = ' '
@@ -74,6 +77,28 @@ test('duration tail with NBSP, empty when unknown', () => {
 
 test('greeting line matches the mockup', () => {
   assert.strictEqual(greetingLine('Rahil'), 'Hi Rahil! Today you could ')
+})
+
+test('two picks join with plain and, three or more with a serial comma', () => {
+  assert.strictEqual(sentenceJoiner(0, 2), '')
+  assert.strictEqual(sentenceJoiner(1, 2), ' and ')
+  assert.strictEqual(sentenceJoiner(1, 3), ', ')
+  assert.strictEqual(sentenceJoiner(2, 3), ', and ')
+})
+
+test('city sheet never claims nobody posted while loading or failed', () => {
+  assert.strictEqual(cityEmptyLine('loading', 0), 'Loading the city…')
+  assert.strictEqual(cityEmptyLine('error', 0), 'Couldn’t load the city. Pull to try again.')
+  assert.strictEqual(cityEmptyLine('ready', 0), 'Nobody’s posted today. Go be first.')
+  assert.strictEqual(cityEmptyLine('ready', 3), null)
+})
+
+test('no rank yet still shows the streak', () => {
+  assert.strictEqual(standingFallback(null), 'Finish a quest and you’ll show up this week.')
+  assert.strictEqual(
+    standingFallback(`Your streak is 6${NB}weeks.`),
+    `Finish a quest and you’ll show up this week. Your streak is 6${NB}weeks.`,
+  )
 })
 
 console.log(`\n${passed} passed`)

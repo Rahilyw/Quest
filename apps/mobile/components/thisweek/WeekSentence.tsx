@@ -1,7 +1,7 @@
 import { Sticker } from '@/components/Sticker'
 import { Sentence } from '@/components/ui/Text'
 import type { PickedQuest } from '@/lib/thisWeek'
-import { greetingLine } from '@/lib/thisWeekLabels'
+import { greetingLine, sentenceJoiner } from '@/lib/thisWeekLabels'
 import { COLOR } from '@/lib/theme'
 
 export type WeekSentenceState = 'loading' | 'error' | 'ready'
@@ -25,12 +25,11 @@ export function WeekSentence({ name, picked, state, onOpen }: Props) {
   if (picked.length === 0) {
     return <Sentence color={COLOR.inkFaint}>{`Hi ${name}! Nothing new near you this week.`}</Sentence>
   }
-  const last = picked.length - 1
   return (
     <Sentence color={COLOR.inkFaint}>
       {greetingLine(name)}
       {picked.map((item, index) => {
-        const joiner = index === 0 ? '' : index === last ? ', and ' : ', '
+        const joiner = sentenceJoiner(index, picked.length)
         return (
           <Sentence key={item.quest.id} color={COLOR.inkFaint}>
             {joiner}

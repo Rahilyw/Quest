@@ -63,7 +63,30 @@ function greetingLine(name) {
   return `Hi ${name}! Today you could `
 }
 
+/** Joiner before pick `index` of `count`: "A and B", "A, B, and C". */
+function sentenceJoiner(index, count) {
+  if (index === 0) return ''
+  if (index < count - 1) return ', '
+  return count === 2 ? ' and ' : ', and '
+}
+
+/** The city sheet's line when it has no rows to show; null when rows are shown. */
+function cityEmptyLine(state, noteCount) {
+  if (state === 'loading') return 'Loading the city…'
+  if (state === 'error') return 'Couldn’t load the city. Pull to try again.'
+  return noteCount > 0 ? null : 'Nobody’s posted today. Go be first.'
+}
+
+/** Standing card copy before you have a rank; keeps the streak nudge. */
+function standingFallback(streakLine) {
+  const lead = 'Finish a quest and you’ll show up this week.'
+  return streakLine ? `${lead} ${streakLine}` : lead
+}
+
 module.exports = {
+  sentenceJoiner,
+  cityEmptyLine,
+  standingFallback,
   chipDate,
   daysLeftInVictoria,
   chipDaysLeft,

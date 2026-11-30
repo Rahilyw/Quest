@@ -2,11 +2,12 @@ import { Pressable, StyleSheet, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { BodyStrong, Body, Heading, Small } from '@/components/ui/Text'
 import type { CityNote } from '@/hooks/useThisWeek'
-import { todayCountLabel } from '@/lib/thisWeekLabels'
+import { cityEmptyLine, todayCountLabel } from '@/lib/thisWeekLabels'
 import { CATEGORY, COLOR, RADIUS, SPACE } from '@/lib/theme'
 import { CityNoteRow } from './CityNoteRow'
 
 interface Props {
+  state: 'loading' | 'error' | 'ready'
   notes: CityNote[]
   todayCount: number
   bottomInset: number
@@ -14,7 +15,9 @@ interface Props {
 }
 
 /** The paper sheet under the week: "From the city:", three completions, and the feed link. */
-export function CitySheet({ notes, todayCount, bottomInset, onOpenFeed }: Props) {
+export function CitySheet({ state, notes, todayCount, bottomInset, onOpenFeed }: Props) {
+  const rows = state === 'ready' ? notes : []
+  const emptyLine = cityEmptyLine(state, rows.length)
   return (
     <View style={[styles.sheet, { paddingBottom: bottomInset }]}>
       <View style={styles.grabber} />
@@ -29,20 +32,22 @@ export function CitySheet({ notes, todayCount, bottomInset, onOpenFeed }: Props)
           />
           <Heading>From the city:</Heading>
         </View>
-        <View style={styles.count} accessibilityLiveRegion="polite">
-          <View style={styles.live} />
-          <Small tone="soft" tabular>
-            {todayCountLabel(todayCount)}
-          </Small>
-        </View>
+        {state === 'ready' ? (
+          <View style={styles.count} accessibilityLiveRegion="polite">
+            <View style={styles.live} />
+            <Small tone="soft" tabular>
+              {todayCountLabel(todayCount)}
+            </Small>
+          </View>
+        ) : null}
       </View>
 
-      {notes.length === 0 ? (
+      {emptyLine ? (
         <Body tone="soft" style={styles.empty}>
-          Nobody’s posted today. Go be first.
+          {emptyLine}
         </Body>
       ) : (
-        notes.map((note) => <CityNoteRow key={note.id} note={note} onPress={onOpenFeed} />)
+        rows.map((note) => <CityNoteRow key={note.id} note={note} onPress={onOpenFeed} />)
       )}
 
       <View style={styles.foot}>
