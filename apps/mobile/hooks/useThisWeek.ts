@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { endsThisSunday, includeInScope, isNewThisWeek, partsInZone, zonedToUtc } from '@quest/geofence'
 import * as Location from 'expo-location'
-import { NBSP } from '@/lib/copy'
 import { supabase } from '@/lib/supabase'
 import {
   passLine,
+  phraseFor,
   pickThisWeek,
   streakLine,
   type PickedQuest,
@@ -25,7 +25,12 @@ export interface CityNote {
   phrase: string
   category: string
   cutoutUrl: string | null
+  cutoutAlt: string | null
   isYou: boolean
+  completedAt: string
+  xp: number
+  photoUrl: string | null
+  durationMin: number | null
 }
 
 export interface Standing {
@@ -154,7 +159,7 @@ async function loadCity(
     supabase
       .from('completions')
       .select(
-        'id, user_id, completed_at, profile:profiles(username, avatar_url), quest:quests(title, action_phrase, category, cutout_url, duration_min)',
+        'id, user_id, completed_at, photo_url, profile:profiles(username, avatar_url), quest:quests(title, action_phrase, category, cutout_url, cutout_alt, duration_min, xp_reward)',
       )
       .eq('status', 'approved')
       .eq('hidden_pending_review', false)
@@ -179,21 +184,26 @@ async function loadCity(
         action_phrase: string | null
         category: string
         cutout_url: string | null
+        cutout_alt: string | null
         duration_min: number | null
+        xp_reward: number | null
       } | null,
     )
     if (!profile || !quest) continue
-    const phrase = quest.action_phrase?.trim() || quest.title
-    const duration = asNumber(quest.duration_min)
     notes.push({
       id: String(row.id),
       userId: user,
       username: profile.username,
       avatarUrl: profile.avatar_url,
-      phrase: duration ? `${phrase}, ${duration}${NBSP}min` : phrase,
+      phrase: phraseFor(quest),
       category: quest.category,
       cutoutUrl: quest.cutout_url,
+      cutoutAlt: quest.cutout_alt,
       isYou: user === userId,
+      completedAt: String(row.completed_at ?? ''),
+      xp: asNumber(quest.xp_reward) ?? 0,
+      photoUrl: (row.photo_url as string | null) ?? null,
+      durationMin: asNumber(quest.duration_min),
     })
     if (notes.length === 3) break
   }
