@@ -70,7 +70,12 @@ function RootLayoutNav() {
     const inOnboarding = segments[0] === 'onboarding'
 
     if (!hasOnboarded && !inOnboarding) {
-      router.replace('/onboarding')
+      // Onboarding's finish() stores the flag and navigates in the same tick, so this
+      // state can still be stale. Re-read storage before bouncing back to /onboarding.
+      hasCompletedOnboarding().then((complete) => {
+        if (complete) setHasOnboarded(true)
+        else router.replace('/onboarding')
+      })
       return
     }
 

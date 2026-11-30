@@ -32,7 +32,18 @@ config.resolver.resolveRequest = (context, moduleName, platform) => {
   if (moduleName === SENTRY_OPTIONAL_EXPO_ROUTER_STORE) {
     return { type: 'empty' };
   }
-  if (moduleName === 'react' || moduleName.startsWith('react/')) {
+  // react-native-maps has no web build; on web only, swap in a placeholder (lib/mapsWebStub.tsx).
+  if (platform === 'web' && moduleName === 'react-native-maps') {
+    return { type: 'sourceFile', filePath: path.join(projectRoot, 'lib', 'mapsWebStub.tsx') };
+  }
+  // react-dom (web only) must match react exactly, so pin it to the app's copy too; otherwise
+  // hoisted react-native-web resolves the admin app's react-dom 19.1.0 from the root.
+  if (
+    moduleName === 'react' ||
+    moduleName.startsWith('react/') ||
+    moduleName === 'react-dom' ||
+    moduleName.startsWith('react-dom/')
+  ) {
     return context.resolveRequest(
       { ...context, originModulePath: path.join(projectRoot, 'package.json') },
       moduleName,

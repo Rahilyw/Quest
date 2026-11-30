@@ -42,6 +42,7 @@
     "expo-updates": "~58.0.22",
     "posthog-react-native": "^4.54.4",
     "react": "19.3.0",
+    "react-dom": "19.3.0",
     "react-native": "0.88.1",
     "react-native-gesture-handler": "~3.3.0",
     "react-native-maps": "1.29.11",
