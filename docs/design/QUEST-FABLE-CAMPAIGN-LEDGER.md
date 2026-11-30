@@ -292,3 +292,5 @@ any Supabase MCP call (read or write). Remote migration state is **unknown** to 
 ## 6. Next concrete action
 
 Phase 1: correct the stale “current status” paragraphs in `docs/specs/README.md` and the older tables in `ROADMAP.md`, without rewriting product intent. Leave the in-flight mobile files alone. F-004 (push token column) waits until `settings.tsx` is free. Sunday recap stays queued. Production migrations through 038 are applied; do not push them again.
+
+- Parked for post-launch (2026-11-30, This week Cutouts rebuild): notifications bell on This week (still on City feed), starter quest card, XP boost banner. Code kept; not rendered on This week.
