@@ -7,10 +7,10 @@ import type { BottomTabBarProps } from 'expo-router/tabs'
 import { Avatar } from '@/components/Avatar'
 import { useAuth } from '@/hooks/useAuth'
 import { useSubmissionQueue } from '@/hooks/useSubmissionQueue'
-import { COLOR, RADIUS, SHADOW, TYPE } from '@/lib/theme'
+import { COLOR, FONT, RADIUS, SHADOW, SPACE, TYPE } from '@/lib/theme'
 
 const PILL_TABS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
-  { name: 'index', label: 'This week', icon: 'calendar-outline' },
+  { name: 'index', label: 'This week', icon: 'sparkles-outline' },
   { name: 'quests', label: 'Quests', icon: 'folder-outline' },
   { name: 'feed', label: 'City', icon: 'chatbubbles-outline' },
   { name: 'leaderboard', label: 'Rankings', icon: 'trophy-outline' },
@@ -122,7 +122,12 @@ function TabButton({
           </View>
         ) : (
           <View style={[styles.iconBtn, focused && styles.iconBtnOn]}>
-            <Ionicons name={icon!} size={22} color={focused ? COLOR.white : COLOR.ink} />
+            <Ionicons name={icon!} size={focused ? 20 : 22} color={focused ? COLOR.white : COLOR.ink} />
+            {focused ? (
+              <Text style={styles.activeLabel} maxFontSizeMultiplier={1.2} numberOfLines={1}>
+                {label}
+              </Text>
+            ) : null}
           </View>
         )}
       </Animated.View>
@@ -157,7 +162,16 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   iconBtnOn: {
+    width: 'auto',
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: SPACE.s4,
     backgroundColor: COLOR.ink,
+  },
+  activeLabel: {
+    ...TYPE.small,
+    fontFamily: FONT.bold,
+    color: COLOR.white,
   },
   avatarRing: {
     width: 56,
