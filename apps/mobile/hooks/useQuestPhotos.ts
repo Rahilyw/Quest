@@ -19,7 +19,7 @@ export interface QuestPhoto {
 // No selfie_url here: selfies are owner only (DZ-1 / C-1), so other players' selfie
 // paths are never selected. The viewer's own rows get theirs from a second query.
 const PHOTO_SELECT =
-  'id, user_id, photo_url, completed_at, profile:profiles!inner(username, avatar_url, feed_public), likes:completion_likes(count)'
+  'id, user_id, photo_url, completed_at, profile:profiles!completions_user_id_fkey!inner(username, avatar_url, feed_public), likes:completion_likes(count)'
 
 type PhotoRow = {
   id: string
@@ -105,7 +105,7 @@ export function useQuestPhotos(
     const weekStart = currentWeekStart(new Date())
     const { count } = await supabase
       .from('completions')
-      .select('id, profile:profiles!inner(feed_public)', { count: 'exact', head: true })
+      .select('id, profile:profiles!completions_user_id_fkey!inner(feed_public)', { count: 'exact', head: true })
       .eq('quest_id', questId)
       .eq('status', 'approved')
       .eq('profile.feed_public', true)
