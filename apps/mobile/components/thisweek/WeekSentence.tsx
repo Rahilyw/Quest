@@ -36,7 +36,7 @@ export function WeekSentence({ name, picked, state, onOpen }: Props) {
             <Sentence
               color={COLOR.white}
               onPress={() => onOpen(item.quest.id)}
-              accessibilityRole="button"
+              accessibilityRole="link"
               accessibilityLabel={item.phrase}
               suppressHighlighting
             >

@@ -125,7 +125,7 @@ async function loadFriendHits(userId: string): Promise<
 
   const { data } = await supabase
     .from('completions')
-    .select('quest_id, user_id, profile:profiles(username, avatar_url)')
+    .select('quest_id, user_id, profile:profiles!completions_user_id_fkey(username, avatar_url)')
     .in('user_id', ids)
     .eq('status', 'approved')
     .order('completed_at', { ascending: false })
@@ -159,7 +159,7 @@ async function loadCity(
     supabase
       .from('completions')
       .select(
-        'id, user_id, completed_at, photo_url, profile:profiles(username, avatar_url), quest:quests(title, action_phrase, category, cutout_url, cutout_alt, duration_min, xp_reward)',
+        'id, user_id, completed_at, photo_url, profile:profiles!completions_user_id_fkey(username, avatar_url), quest:quests(title, action_phrase, category, cutout_url, cutout_alt, duration_min, xp_reward)',
       )
       .eq('status', 'approved')
       .eq('hidden_pending_review', false)
