@@ -21,6 +21,14 @@ export const COLOR = {
   secondaryFill: 'rgba(28,25,21,0.07)',
   disabledFill: 'rgba(28,25,21,0.12)',
   scrim: 'rgba(28,25,21,0.45)',
+  /** Warm white tints for chips, cards and rules on the ink This week screen. */
+  onInkFill: 'rgba(255,253,250,0.08)',
+  onInkCard: 'rgba(255,253,250,0.04)',
+  onInkRule: 'rgba(255,253,250,0.14)',
+  /** Sheet grabber bar on paper. */
+  grabber: 'rgba(28,25,21,0.16)',
+  /** Mockup override 2026-11-30: verified tick and live dot. README reserves green for Nature. */
+  verified: '#34B864',
 } as const
 
 export type CategoryKey = 'fitness' | 'food' | 'social' | 'community' | 'nature'
