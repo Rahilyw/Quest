@@ -2,8 +2,15 @@
 
 import { revalidatePath } from 'next/cache'
 import { validatePolygonRing } from '@quest/geofence'
+import type { Database } from '@quest/db-types'
 import { supabaseAdmin } from '@/lib/supabase'
 import { requireAdmin } from '@/lib/require-admin'
+import { sniffCover } from '@/lib/coverImage'
+
+type QuestCategory = Database['public']['Enums']['quest_category']
+import { normalizeSchedule, scheduleFromForm } from '@/lib/schedule'
+import { sendExpoPush } from '@/lib/expo-push'
+import { processAndStoreSticker, removeStoredSticker, validateAltText } from '@/lib/sticker-storage'
 
 export interface Badge {
   id: string
@@ -42,8 +49,14 @@ export interface Quest {
   sponsor_name: string | null
   sponsor_reward: string | null
   cover_image_url: string | null
+  cutout_url?: string | null
+  cutout_alt?: string | null
   status: string
   created_at: string
+  active_from?: string | null
+  active_until?: string | null
+  is_starter?: boolean
+  suggested_by?: string | null
   quest_badges?: { badge_id: string; badge: Badge | null }[]
   quest_geofences?: QuestGeofenceRow[]
 }
@@ -183,14 +196,16 @@ async function uploadQuestCover(
   coverFile: File
 ): Promise<{ ok: true; url: string } | { ok: false; error: string }> {
   if (!coverFile.size) return { ok: false, error: 'Cover file is empty.' }
-  const ext = coverFile.name.split('.').pop()?.toLowerCase() || 'jpg'
-  const safeExt = ['jpg', 'jpeg', 'png', 'webp'].includes(ext) ? ext : 'jpg'
-  const path = `${crypto.randomUUID()}.${safeExt}`
   const buffer = Buffer.from(await coverFile.arrayBuffer())
+  // The declared name and type are client-controlled; the bucket is public, so
+  // store what the bytes really are, and only png/jpeg/webp (B-2).
+  const detected = await sniffCover(buffer)
+  if (!detected) return { ok: false, error: 'Cover must be a PNG, JPEG or WebP image.' }
+  const path = `${crypto.randomUUID()}.${detected.ext}`
 
   const { error: uploadError } = await supabaseAdmin.storage
     .from('quest-covers')
-    .upload(path, buffer, { contentType: coverFile.type || 'image/jpeg', upsert: false })
+    .upload(path, buffer, { contentType: detected.contentType, upsert: false })
 
   if (uploadError) {
     return { ok: false, error: `Cover upload failed: ${uploadError.message}` }
@@ -213,6 +228,48 @@ async function deleteQuestCoverIfOwned(url: string | null | undefined) {
   } catch {
     // Non-fatal — DB URL update still proceeds.
   }
+}
+
+async function linkPublishedSuggestion(
+  suggestionId: string,
+  questId: string,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { data, error } = await supabaseAdmin.rpc('publish_suggested_quest', {
+    p_suggestion_id: suggestionId,
+    p_quest_id: questId,
+  })
+  if (error) return { ok: false, error: error.message }
+
+  const result = (data ?? {}) as { awarded?: boolean; user_id?: string }
+  revalidatePath('/suggestions')
+
+  if (result.awarded && result.user_id) {
+    const { data: profile } = await supabaseAdmin
+      .from('profiles')
+      .select('push_token, push_drops')
+      .eq('id', result.user_id)
+      .maybeSingle()
+    const sentAt = new Date().toISOString()
+    if (profile?.push_token && profile.push_drops !== false) {
+      await sendExpoPush(profile.push_token, 'Quest!', 'Your quest idea is live in Victoria.', {
+        type: 'suggestion_live',
+        quest_id: questId,
+      })
+      // sent_at is set now so a later outbox drain cannot deliver this twice.
+      // A missing push_outbox table must not undo the published quest.
+      await supabaseAdmin.from('push_outbox').insert({
+        user_id: result.user_id,
+        kind: 'suggestion_live',
+        title: 'Quest!',
+        body: 'Your quest idea is live in Victoria.',
+        data: { type: 'suggestion_live', quest_id: questId },
+        dedupe_key: `suggestion_live:${suggestionId}`,
+        sent_at: sentAt,
+      })
+    }
+  }
+
+  return { ok: true }
 }
 
 export async function createQuest(formData: FormData): Promise<{ ok: true; quest: Quest } | { ok: false; error: string }> {
@@ -245,6 +302,13 @@ export async function createQuest(formData: FormData): Promise<{ ok: true; quest
     const sponsor_reward = String(formData.get('sponsor_reward') ?? '').trim()
     const badgeIds = formData.getAll('badge_ids').map(String)
     const coverFile = formData.get('cover') as File | null
+    const suggestionId = String(formData.get('suggestion_id') ?? '').trim() || null
+    const isStarter = formData.get('is_starter') === 'true'
+    if (suggestionId && isStarter) {
+      return { ok: false, error: 'Publish the suggestion first, then choose its quest as the first quest.' }
+    }
+    const schedule = scheduleFromForm(formData)
+    if ('error' in schedule) return { ok: false, error: schedule.error }
 
     if (!title || !description) {
       return { ok: false, error: 'Title and description are required.' }
@@ -259,8 +323,8 @@ export async function createQuest(formData: FormData): Promise<{ ok: true; quest
       multi_areas,
     })
     if (geofenceError) return { ok: false, error: geofenceError }
-    if (is_sponsored && !sponsor_name) {
-      return { ok: false, error: 'Sponsor name is required for sponsored quests.' }
+    if (is_sponsored && (!sponsor_name || !sponsor_reward)) {
+      return { ok: false, error: 'Sponsor name and reward are required for sponsored quests.' }
     }
 
     let cover_image_url: string | null = null
@@ -287,7 +351,8 @@ export async function createQuest(formData: FormData): Promise<{ ok: true; quest
       .insert({
         title,
         description,
-        category,
+        // types: form field is string; constrained to quest_category enum values in UI.
+        category: category as QuestCategory,
         lat: insertLat,
         lng: insertLng,
         radius_meters,
@@ -299,6 +364,8 @@ export async function createQuest(formData: FormData): Promise<{ ok: true; quest
         sponsor_reward: is_sponsored ? sponsor_reward : null,
         cover_image_url,
         status: 'active',
+        active_from: schedule.active_from,
+        active_until: schedule.active_until,
       })
       .select('*')
       .single()
@@ -341,6 +408,24 @@ export async function createQuest(formData: FormData): Promise<{ ok: true; quest
       }
     }
 
+    if (isStarter) {
+      const { error: starterError } = await supabaseAdmin.rpc('set_starter_quest', {
+        p_quest_id: quest.id,
+      })
+      if (starterError) {
+        await supabaseAdmin.from('quests').delete().eq('id', quest.id)
+        return { ok: false, error: starterError.message }
+      }
+    }
+
+    if (suggestionId) {
+      const linked = await linkPublishedSuggestion(suggestionId, quest.id)
+      if (!linked.ok) {
+        await supabaseAdmin.from('quests').delete().eq('id', quest.id)
+        return linked
+      }
+    }
+
     revalidatePath('/quests')
     revalidatePath('/')
 
@@ -356,9 +441,27 @@ export async function createQuest(formData: FormData): Promise<{ ok: true; quest
   }
 }
 
-export async function toggleQuestStatus(id: string, current: string): Promise<string> {
+export async function setStarterQuest(id: string): Promise<{ ok: true } | { ok: false; error: string }> {
   await requireAdmin()
-  const next = current === 'active' ? 'inactive' : 'active'
+  const { error } = await supabaseAdmin.rpc('set_starter_quest', { p_quest_id: id })
+  if (error) return { ok: false, error: error.message }
+  revalidatePath('/quests')
+  revalidatePath('/')
+  return { ok: true }
+}
+
+export async function toggleQuestStatus(id: string): Promise<string> {
+  await requireAdmin()
+  const { data: quest, error: readError } = await supabaseAdmin
+    .from('quests')
+    .select('status, is_starter')
+    .eq('id', id)
+    .single()
+  if (readError || !quest) throw new Error(readError?.message ?? 'Quest not found.')
+  if (quest.status === 'active' && quest.is_starter) {
+    throw new Error('Choose another active quest as the first quest before deactivating this one.')
+  }
+  const next = quest.status === 'active' ? 'inactive' : 'active'
   const { error } = await supabaseAdmin.from('quests').update({ status: next }).eq('id', id)
   if (error) throw new Error(error.message)
   revalidatePath('/quests')
@@ -385,6 +488,9 @@ export interface UpdateQuestInput {
   remove_cover?: boolean
   /** Child areas when geofence_type is multi */
   multi_areas?: MultiAreaPayload[] | null
+  /** UTC instants. Null clears that side of the window. */
+  active_from: string | null
+  active_until: string | null
 }
 
 export async function updateQuest(
@@ -411,6 +517,8 @@ export async function updateQuest(
       sponsor_reward,
       remove_cover,
       multi_areas,
+      active_from,
+      active_until,
     } = input
 
     if (!title.trim() || !description.trim()) {
@@ -432,6 +540,8 @@ export async function updateQuest(
     if (is_sponsored && (!sponsor_name?.trim() || !sponsor_reward?.trim())) {
       return { ok: false, error: 'Sponsor name and reward are required for sponsored quests.' }
     }
+    const schedule = normalizeSchedule(active_from ?? '', active_until ?? '')
+    if ('error' in schedule) return { ok: false, error: schedule.error }
 
     const { data: existing } = await supabaseAdmin
       .from('quests')
@@ -465,7 +575,8 @@ export async function updateQuest(
       .update({
         title: title.trim(),
         description: description.trim(),
-        category,
+        // types: form field is string; constrained to quest_category enum values in UI.
+        category: category as QuestCategory,
         lat: updateLat,
         lng: updateLng,
         radius_meters: geofence_type === 'circle' ? radius_meters : 0,
@@ -478,6 +589,8 @@ export async function updateQuest(
         is_sponsored,
         sponsor_name: is_sponsored ? (sponsor_name?.trim() ?? null) : null,
         sponsor_reward: is_sponsored ? (sponsor_reward?.trim() ?? null) : null,
+        active_from: schedule.active_from,
+        active_until: schedule.active_until,
         ...coverPatch,
       })
       .eq('id', id)
@@ -521,5 +634,75 @@ export async function updateQuest(
     return { ok: true, quest: quest as Quest }
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : 'Unknown error' }
+  }
+}
+
+// ─── Stickers (BRAND.md §6; migrations 032 and 044) ─────────────────────────
+// The admin uploads a real photo; the server cuts it out, adds the die-cut edge
+// and shadow (lib/sticker-pipeline.js) and stores a 600px WebP. The quest's
+// row in `stickers` follows quests.cutout_url through a trigger (044).
+
+export type QuestStickerResult =
+  | { ok: true; cutout_url: string | null; cutout_alt: string | null; warnings: string[] }
+  | { ok: false; error: string }
+
+/**
+ * Upload, replace, re-describe or remove a quest's sticker.
+ * FormData: questId, alt (required unless removing), photo (optional File),
+ * remove ("1" to clear the sticker).
+ */
+export async function setQuestSticker(formData: FormData): Promise<QuestStickerResult> {
+  await requireAdmin()
+  try {
+    const questId = String(formData.get('questId') ?? '')
+    const remove = formData.get('remove') === '1'
+    const photo = formData.get('photo')
+    const file = photo instanceof File && photo.size > 0 ? photo : null
+
+    const { data: existing, error: readError } = await supabaseAdmin
+      .from('quests')
+      .select('cutout_url')
+      .eq('id', questId)
+      .single()
+    if (readError || !existing) return { ok: false, error: 'Quest not found.' }
+    const oldUrl = (existing.cutout_url as string | null) ?? null
+
+    if (remove) {
+      const { error } = await supabaseAdmin.from('quests').update({ cutout_url: null, cutout_alt: null }).eq('id', questId)
+      if (error) return { ok: false, error: error.message }
+      await removeStoredSticker(oldUrl)
+      revalidatePath('/quests')
+      return { ok: true, cutout_url: null, cutout_alt: null, warnings: [] }
+    }
+
+    const alt = validateAltText(formData.get('alt'))
+    if (!alt.ok) return alt
+    if (!file && !oldUrl) return { ok: false, error: 'Choose a photo of the quest’s object.' }
+
+    let nextUrl = oldUrl
+    let warnings: string[] = []
+    if (file) {
+      const stored = await processAndStoreSticker(file, questId)
+      if (!stored.ok) return stored
+      nextUrl = stored.url
+      warnings = stored.warnings
+    }
+
+    let { error: updateError } = await supabaseAdmin
+      .from('quests')
+      .update({ cutout_url: nextUrl, cutout_alt: alt.alt })
+      .eq('id', questId)
+    if (updateError && /cutout_alt/.test(updateError.message)) {
+      // Migration 044 not applied yet: store the image, keep the alt text for later.
+      ;({ error: updateError } = await supabaseAdmin.from('quests').update({ cutout_url: nextUrl }).eq('id', questId))
+      warnings.push('Alt text was not saved: apply migration 044 to store it.')
+    }
+    if (updateError) return { ok: false, error: updateError.message }
+
+    if (file && oldUrl && oldUrl !== nextUrl) await removeStoredSticker(oldUrl)
+    revalidatePath('/quests')
+    return { ok: true, cutout_url: nextUrl, cutout_alt: alt.alt, warnings }
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : 'Sticker update failed.' }
   }
 }

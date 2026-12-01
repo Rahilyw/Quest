@@ -47,6 +47,25 @@ export interface Quest {
   boundary_geojson?: PolygonGeometry | null
   /** Child areas when geofence_type is multi */
   quest_geofences?: QuestGeofenceLocation[] | null
+  /** WebP cutout asset with pre-baked shadow (migration 032). */
+  cutout_url?: string | null
+  /** Alt text for the quest sticker (migration 044). */
+  cutout_alt?: string | null
+  /** Short verb phrase shown on the card, e.g. "Take a photo at..." */
+  action_phrase?: string | null
+  /** Approximate walking/travel distance for this quest in metres. */
+  distance_m?: number | null
+  /** Approximate time-to-complete in minutes. */
+  duration_min?: number | null
+  /** Inclusive start. Null means already available. */
+  active_from?: string | null
+  /** Exclusive end. Null means no end. */
+  active_until?: string | null
+  /** One currently live quest recommended to players before their first completion. */
+  is_starter?: boolean
+  /** Set when the quest was published from a player suggestion. */
+  suggested_by?: string | null
+  suggester_username?: string | null
 }
 
 export interface QuestWithBadges extends Quest {
@@ -64,6 +83,9 @@ export interface Completion {
   completed_at: string
   status: CompletionStatus
   redemption_code: string | null
+  redeemed_at?: string | null
+  /** Optional selfie uploaded as proof; served via signed URL only (migration 032). */
+  selfie_url?: string | null
 }
 
 export interface Badge {
@@ -73,8 +95,9 @@ export interface Badge {
   icon: string
   unlock_condition: string
   icon_url?: string | null
-  rarity?: 'common' | 'rare' | 'epic' | 'legendary'
-  art_style?: 'medal' | 'animated' | 'pixel'
+  /** DB column is free text; UI treats known values as a closed set. */
+  rarity?: string
+  art_style?: string
   locked_hint?: string | null
   is_secret?: boolean
   art_key?: string | null
@@ -103,7 +126,6 @@ export interface UserProfile {
   total_xp: number
   level: number
   avatar_url: string | null
-  push_token: string | null
   current_streak: number
   longest_streak: number
   last_completion_week: string | null
@@ -111,7 +133,9 @@ export interface UserProfile {
   feed_public: boolean
   /** Push for comments / replies / follows (029). Inbox is unaffected. */
   push_social: boolean
-  created_at: string
+  /** Monday drop pushes (034). */
+  push_drops?: boolean
+  created_at: string | null
 }
 
 export interface CompletionLike {
@@ -162,80 +186,3 @@ export interface LeaderboardEntry extends LeaderboardRow {
   rank: number
 }
 
-export type Database = {
-  public: {
-    Tables: {
-      quests: {
-        Row: Quest
-        Insert: Omit<Quest, 'id' | 'created_at' | 'boundary_geojson'>
-        Update: Partial<Omit<Quest, 'id' | 'created_at' | 'boundary_geojson'>>
-        Relationships: []
-      }
-      completions: {
-        Row: Completion
-        Insert: Omit<Completion, 'id'>
-        Update: Partial<Omit<Completion, 'id'>>
-        Relationships: []
-      }
-      profiles: {
-        Row: UserProfile
-        Insert: {
-          id: string
-          username: string
-          city: string
-          total_xp?: number
-          level?: number
-          avatar_url?: string | null
-          push_token?: string | null
-        }
-        Update: Partial<Omit<UserProfile, 'id' | 'created_at'>>
-        Relationships: []
-      }
-      badges: {
-        Row: Badge
-        Insert: Omit<Badge, 'id'>
-        Update: Partial<Omit<Badge, 'id'>>
-        Relationships: []
-      }
-      user_badges: {
-        Row: UserBadge
-        Insert: UserBadge
-        Update: Partial<UserBadge>
-        Relationships: []
-      }
-      completion_likes: {
-        Row: CompletionLike
-        Insert: Omit<CompletionLike, 'created_at'>
-        Update: never
-        Relationships: []
-      }
-      completion_comments: {
-        Row: CompletionComment
-        Insert: Omit<CompletionComment, 'id' | 'created_at' | 'hidden'> & { hidden?: boolean }
-        Update: Partial<Pick<CompletionComment, 'body' | 'hidden'>>
-        Relationships: []
-      }
-      follows: {
-        Row: Follow
-        Insert: Omit<Follow, 'created_at'>
-        Update: never
-        Relationships: []
-      }
-      notifications: {
-        Row: AppNotification
-        Insert: never
-        Update: Pick<AppNotification, 'read_at'>
-        Relationships: []
-      }
-    }
-    Views: {
-      leaderboard: {
-        Row: LeaderboardRow
-        Relationships: []
-      }
-    }
-    Functions: {
-      [_ in never]: never
-    }
-  }
-}
