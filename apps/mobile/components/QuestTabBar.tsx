@@ -11,7 +11,7 @@ import { COLOR, FONT, RADIUS, SHADOW, SPACE, TYPE } from '@/lib/theme'
 
 const PILL_TABS: { name: string; label: string; icon: keyof typeof Ionicons.glyphMap }[] = [
   { name: 'index', label: 'This week', icon: 'sparkles-outline' },
-  { name: 'quests', label: 'Quests', icon: 'folder-outline' },
+  { name: 'quests', label: 'Quests', icon: 'compass-outline' },
   { name: 'feed', label: 'City', icon: 'chatbubbles-outline' },
   { name: 'leaderboard', label: 'Rankings', icon: 'trophy-outline' },
 ]
