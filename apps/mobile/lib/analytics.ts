@@ -34,8 +34,43 @@ export type AnalyticsEvent =
   | 'user_unblocked'
   | 'notifications_viewed'
   | 'notification_opened'
+  | 'weekly_drop_seen'
+  | 'suggestion_submitted'
+  | 'recap_viewed'
+  | 'proof_queued'
+  | 'proof_queue_sent'
+  | 'proof_queue_dropped'
+  | 'xp_boost_seen'
+  | 'feedback_sent'
 
-export type QuestSource = 'explore' | 'map' | 'feed' | 'deep_link' | 'unknown'
+export type QuestSource =
+  | 'explore'
+  | 'this-week'
+  | 'starter'
+  | 'quests'
+  | 'map'
+  | 'profile'
+  | 'feed'
+  | 'deep_link'
+  | 'unknown'
+
+const QUEST_SOURCES: readonly QuestSource[] = [
+  'explore',
+  'this-week',
+  'starter',
+  'quests',
+  'map',
+  'profile',
+  'feed',
+  'deep_link',
+]
+
+/** Maps a `?source=` route param to a known source. `first-quest` is the old starter-card value. */
+export function questSourceFromParam(param: string | string[] | undefined): QuestSource {
+  const value = Array.isArray(param) ? param[0] : param
+  if (value === 'first-quest') return 'starter'
+  return QUEST_SOURCES.find((s) => s === value) ?? 'unknown'
+}
 
 export type SubmissionBlockReason =
   | 'outside_zone'
@@ -56,6 +91,29 @@ export function isAnalyticsEnabled(): boolean {
 export function track(event: AnalyticsEvent, properties?: PostHogEventProperties): void {
   if (!client || optedOut) return
   client.capture(event, properties)
+}
+
+/** Props for `completion_verified`: xp is the server award when known. No free text. */
+export type CompletionVerifiedProps = {
+  quest_id: string
+  xp: number
+  xp_multiplier?: number
+  xp_reason?: string | null
+  instant?: boolean
+  queued?: boolean
+}
+
+export function trackCompletionVerified(props: CompletionVerifiedProps): void {
+  const { xp_reason, xp_multiplier, ...rest } = props
+  const properties: PostHogEventProperties = { ...rest }
+  if (xp_multiplier != null) properties.xp_multiplier = xp_multiplier
+  if (xp_reason) properties.xp_reason = xp_reason
+  track('completion_verified', properties)
+}
+
+/** Banner / "2x today" impression. `kind` is weekend | quest | win_back only. */
+export function trackXpBoostSeen(kind: 'weekend' | 'quest' | 'win_back'): void {
+  track('xp_boost_seen', { kind })
 }
 
 export function identify(

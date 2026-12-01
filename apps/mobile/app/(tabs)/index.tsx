@@ -1,159 +1,112 @@
-import { useMemo, useCallback, useState, useEffect } from 'react'
-import {
-  View,
-  FlatList,
-  StyleSheet,
-  ScrollView,
-  RefreshControl,
-} from 'react-native'
-import { useRouter, useFocusEffect } from 'expo-router'
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
+import { useEffect, useRef } from 'react'
+import { useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import { useQuests } from '@/hooks/useQuests'
-import { useUserCompletions } from '@/hooks/useUserCompletions'
+import { CitySheet } from '@/components/thisweek/CitySheet'
+import { PickedFromPill } from '@/components/thisweek/PickedFromPill'
+import { StandingCard } from '@/components/thisweek/StandingCard'
+import { WeekHeader } from '@/components/thisweek/WeekHeader'
+import { WeekSentence } from '@/components/thisweek/WeekSentence'
 import { useAuth } from '@/hooks/useAuth'
-import { useUnreadNotificationCount } from '@/hooks/useNotifications'
-import { QuestHeroCard } from '@/components/QuestHeroCard'
-import { QuestCardSkeleton } from '@/components/QuestCardSkeleton'
-import { CategoryChip } from '@/components/CategoryChip'
-import { EmptyState } from '@/components/EmptyState'
-import { AppHeader } from '@/components/AppHeader'
-import { PlayerCard } from '@/components/PlayerCard'
-import { COLORS, SPACING, TAB_BAR_CLEARANCE, getDaysLeftInWeek } from '@/lib/constants'
-import { daysLeftLabel } from '@/lib/copy'
-import { supabase } from '@/lib/supabase'
-import type { QuestCategory } from '@/lib/types'
+import { useBlockedUsers } from '@/hooks/useBlockedUsers'
+import { useThisWeek } from '@/hooks/useThisWeek'
+import { useUserCompletions } from '@/hooks/useUserCompletions'
+import { TAB_BAR_CLEARANCE } from '@/lib/constants'
+import { track } from '@/lib/analytics'
+import { greetingName } from '@/lib/thisWeek'
+import { COLOR, SPACE } from '@/lib/theme'
 
-
-const CATEGORIES: { label: string; value: QuestCategory | undefined }[] = [
-  { label: 'All', value: undefined },
-  { label: 'Fitness', value: 'fitness' },
-  { label: 'Social', value: 'social' },
-  { label: 'Food', value: 'food' },
-  { label: 'Community', value: 'community' },
-  { label: 'Nature', value: 'nature' },
-]
-
-export default function ExploreScreen() {
+/**
+ * This week (Cutouts canvas, Main board): the ink screen with the week's sentence,
+ * your standing, and the paper "From the city" sheet.
+ *
+ * Parked for post-launch (2026-11-30): notifications bell (still on the City feed),
+ * starter quest card, XP boost banner.
+ */
+export default function ThisWeekScreen() {
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const [activeCategory, setActiveCategory] = useState<QuestCategory | undefined>(undefined)
-  const { quests, loading, refetch } = useQuests(activeCategory)
   const { profile } = useAuth()
-  const { excludedQuestIds, refetch: refetchCompletions } = useUserCompletions(profile?.id)
-  const { count: unreadCount, refetch: refetchUnread } = useUnreadNotificationCount(profile?.id)
-  const [weeklyRank, setWeeklyRank] = useState<number | null>(null)
+  const { excludedQuestIds, loading: playedLoading } = useUserCompletions(profile?.id)
+  const { blockedIds, loading: blockedLoading } = useBlockedUsers(profile?.id)
+  const week = useThisWeek(
+    profile?.id,
+    excludedQuestIds,
+    blockedIds,
+    profile?.current_streak ?? 0,
+    !playedLoading && !blockedLoading,
+  )
+  const name = greetingName(profile?.username)
+  const ready = !week.loading && !week.error
 
+  const seenDrop = useRef(false)
   useEffect(() => {
-    if (!profile) return
-    supabase
-      .from('leaderboard')
-      .select('weekly_xp')
-      .eq('user_id', profile.id)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (data == null || data.weekly_xp == null) {
-          setWeeklyRank(null)
-          return
-        }
-        supabase
-          .from('leaderboard')
-          .select('user_id', { count: 'exact', head: true })
-          .gt('weekly_xp', data.weekly_xp)
-          .then(({ count }) => setWeeklyRank(count !== null ? count + 1 : null))
-      })
-  }, [profile?.id])
+    if (week.loading || week.error || seenDrop.current) return
+    seenDrop.current = true
+    track('weekly_drop_seen', {
+      new_count: week.newCount,
+      ending_count: week.endingCount,
+      source: 'this-week',
+    })
+  }, [week.loading, week.error, week.newCount, week.endingCount])
 
-  const availableQuests = useMemo(
-    () => quests.filter((q) => !excludedQuestIds.has(q.id)),
-    [quests, excludedQuestIds]
-  )
-
-  useFocusEffect(
-    useCallback(() => {
-      refetchCompletions()
-      refetchUnread()
-    }, [refetchCompletions, refetchUnread])
-  )
+  const openQuests = () => router.push('/(tabs)/quests')
+  const openFeed = () => router.push('/(tabs)/feed')
 
   return (
-    <View style={styles.container}>
-      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
-        <AppHeader
-          subtitle={daysLeftLabel(getDaysLeftInWeek())}
-          showBell
-          notificationCount={unreadCount}
-          onBellPress={() => router.push('/notifications')}
-        />
-        {profile && <PlayerCard profile={profile} weeklyRank={weeklyRank ?? undefined} />}
-      </View>
-
+    <View style={styles.screen}>
       <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.chipScroll}
-        contentContainerStyle={styles.chipContent}
-      >
-        {CATEGORIES.map((cat) => (
-          <CategoryChip
-            key={cat.label}
-            label={cat.label}
-            category={cat.value}
-            active={activeCategory === cat.value}
-            onPress={() => setActiveCategory(cat.value)}
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl
+            refreshing={week.refreshing}
+            onRefresh={week.refresh}
+            tintColor={COLOR.white}
+            colors={[COLOR.white]}
+            progressViewOffset={insets.top}
           />
-        ))}
-      </ScrollView>
-
-      {loading ? (
-        <View style={styles.list}>
-          <QuestCardSkeleton />
-          <QuestCardSkeleton />
+        }
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.top, { paddingTop: insets.top + SPACE.s4 }]}>
+          <WeekHeader now={new Date()} />
+          <WeekSentence
+            name={name}
+            picked={week.picked}
+            state={week.loading ? 'loading' : week.error ? 'error' : 'ready'}
+            onOpen={(id) => router.push(`/quest/${id}?source=this-week`)}
+          />
+          {ready && week.picked.length > 0 ? (
+            <PickedFromPill
+              poolSize={week.poolSize}
+              usedLocation={week.usedLocation}
+              friends={week.friends}
+              newCount={week.newCount}
+              onOpenQuests={openQuests}
+            />
+          ) : null}
+          {ready ? (
+            <StandingCard standing={week.standing} onPress={() => router.push('/(tabs)/leaderboard')} />
+          ) : null}
         </View>
-      ) : availableQuests.length === 0 ? (
-        <EmptyState
-          icon="🗺️"
-          title="No quests here yet"
-          subtitle="Try another category or check back tomorrow."
+        <CitySheet
+          state={week.loading ? 'loading' : week.error ? 'error' : 'ready'}
+          notes={week.notes}
+          todayCount={week.todayCount}
+          bottomInset={insets.bottom + TAB_BAR_CLEARANCE}
+          onOpenFeed={openFeed}
         />
-      ) : (
-        <FlatList
-          data={availableQuests}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <QuestHeroCard
-              quest={item}
-              onPress={() => router.push(`/quest/${item.id}?source=explore`)}
-            />
-          )}
-          contentContainerStyle={[
-            styles.list,
-            { paddingBottom: insets.bottom + TAB_BAR_CLEARANCE },
-          ]}
-          showsVerticalScrollIndicator={false}
-          refreshControl={
-            <RefreshControl
-              refreshing={loading}
-              onRefresh={() => {
-                refetch()
-                refetchCompletions()
-              }}
-              tintColor={COLORS.primary}
-              colors={[COLORS.primary]}
-            />
-          }
-        />
-      )}
+      </ScrollView>
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  header: { paddingHorizontal: SPACING.xl, paddingBottom: SPACING.sm },
-  chipScroll: { flexGrow: 0, marginBottom: SPACING.md },
-  chipContent: {
-    paddingHorizontal: SPACING.xl,
-    paddingVertical: SPACING.sm,
+  screen: { flex: 1, backgroundColor: COLOR.ink },
+  content: { flexGrow: 1 },
+  top: {
+    paddingHorizontal: SPACE.s4,
+    paddingBottom: SPACE.s4,
+    gap: SPACE.s3,
   },
-  list: { paddingHorizontal: SPACING.xl },
 })
