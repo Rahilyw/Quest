@@ -4,7 +4,7 @@
  * the quest's sticker hanging over the bottom edge. Everything is positioned inside the
  * photo, so nothing in the page below ever slides up over it.
  */
-import { Image, Pressable, StyleSheet, View } from 'react-native'
+import { Image, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
 import { Ionicons } from '@expo/vector-icons'
 import { Pillow, PILLOW_SIZES } from '@/components/Pillow'
@@ -12,14 +12,13 @@ import { Sticker, questStickerAlt } from '@/components/Sticker'
 import { Micro, Small, Title } from '@/components/ui/Text'
 import type { QuestPhoto } from '@/hooks/useQuestPhotos'
 import { getQuestCoverImage } from '@/lib/constants'
-import { heroChips, type Chip } from '@/lib/questPage'
+import { heroChips, heroLayout, type Chip } from '@/lib/questPage'
 import { sizedImageUrl } from '@/lib/sizedImageUrl'
 import { CATEGORY, COLOR, getCategory, RADIUS, SHADOW, SPACE, withAlpha } from '@/lib/theme'
 import type { Quest } from '@/lib/types'
 
 const BACK = 48
 const STICKER = 96
-const FADE_SHARE = 0.45
 
 const FAN = [
   { rotate: '-9deg', left: 0, top: 6 },
@@ -68,7 +67,15 @@ export function QuestHero({ quest, boosted, height, topInset, photos, weeklyCoun
   const layers = fanLayers(photos)
   const hasSticker = !!quest.cutout_url
   const barTop = topInset + SPACE.s2
-  const fadeHeight = Math.round(height * FADE_SHARE)
+  const { fontScale } = useWindowDimensions()
+  // Fit the title between the corner photo stack and the chips, and keep the fade under all of it.
+  const { titleLines, fadeHeight } = heroLayout({
+    heroHeight: height,
+    barTop,
+    hasStack: layers.length > 0,
+    chipCount: chips.length,
+    fontScale,
+  })
 
   return (
     <View style={[styles.hero, { height }]}>
@@ -88,6 +95,7 @@ export function QuestHero({ quest, boosted, height, topInset, photos, weeklyCoun
           <Defs>
             <LinearGradient id="questHeroFade" x1="0" y1="0" x2="0" y2="1">
               <Stop offset="0" stopColor={COLOR.ink} stopOpacity={0} />
+              <Stop offset="0.4" stopColor={COLOR.ink} stopOpacity={0.55} />
               <Stop offset="1" stopColor={COLOR.ink} stopOpacity={0.82} />
             </LinearGradient>
           </Defs>
@@ -154,7 +162,7 @@ export function QuestHero({ quest, boosted, height, topInset, photos, weeklyCoun
       ) : null}
 
       <View style={[styles.titleBlock, hasSticker && styles.titleBlockSticker]}>
-        <Title color={COLOR.white} numberOfLines={3} maxFontSizeMultiplier={1.2}>
+        <Title color={COLOR.white} numberOfLines={titleLines} maxFontSizeMultiplier={1.2} style={styles.title}>
           {quest.title}
         </Title>
         <View style={styles.chips} accessible accessibilityLabel={chips.map((c) => c.label).join(', ')}>
@@ -187,7 +195,7 @@ export function QuestHero({ quest, boosted, height, topInset, photos, weeklyCoun
 
 const styles = StyleSheet.create({
   hero: { overflow: 'visible', zIndex: 2 },
-  photoClip: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden', backgroundColor: COLOR.paperDeep },
+  photoClip: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, overflow: 'hidden', backgroundColor: COLOR.ink },
   fade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   topBar: {
     position: 'absolute',
@@ -244,6 +252,8 @@ const styles = StyleSheet.create({
     zIndex: 2,
   },
   titleBlockSticker: { right: STICKER + SPACE.s2 },
+  // Keeps white type readable where the fade is thin and the photo is bright.
+  title: { textShadowColor: COLOR.scrim, textShadowOffset: { width: 0, height: 1 }, textShadowRadius: 8 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACE.s2 },
   chip: {
     flexDirection: 'row',

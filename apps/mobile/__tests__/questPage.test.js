@@ -15,6 +15,8 @@ const {
   walkLine,
   directionsUrl,
   seeAllLabel,
+  heroLayout,
+  whereFacts,
 } = require(path.join(__dirname, '../lib/questPage.js'))
 
 const NB = ' '
@@ -158,6 +160,45 @@ console.log('\n--- questPage: seeAllLabel ---')
 check('only past three photos', () => {
   assert.strictEqual(seeAllLabel(3), null)
   assert.strictEqual(seeAllLabel(23), 'See all 23')
+})
+
+console.log('\n--- questPage: heroLayout (title fits under the photo stack) ---')
+check('short phone with the photo stack: title drops to 2 lines', () => {
+  // iPhone SE: hero 374pt, 20pt inset so the bar sits at 28pt
+  assert.strictEqual(heroLayout({ heroHeight: 374, barTop: 28, hasStack: true, chipCount: 1, fontScale: 1 }).titleLines, 2)
+})
+check('tall phone with the photo stack keeps 3 lines', () => {
+  assert.strictEqual(heroLayout({ heroHeight: 455, barTop: 55, hasStack: true, chipCount: 1, fontScale: 1 }).titleLines, 3)
+})
+check('no photo stack frees the space for 3 lines', () => {
+  assert.strictEqual(heroLayout({ heroHeight: 374, barTop: 28, hasStack: false, chipCount: 1, fontScale: 1 }).titleLines, 3)
+})
+check('larger text and wrapped chips shrink the budget, never below 1 line', () => {
+  assert.strictEqual(heroLayout({ heroHeight: 374, barTop: 28, hasStack: true, chipCount: 1, fontScale: 1.2 }).titleLines, 2)
+  assert.strictEqual(heroLayout({ heroHeight: 374, barTop: 28, hasStack: true, chipCount: 4, fontScale: 1 }).titleLines, 1)
+  assert.strictEqual(heroLayout({ heroHeight: 300, barTop: 55, hasStack: true, chipCount: 4, fontScale: 2 }).titleLines, 1)
+})
+check('fade covers at least 60% of the photo and always the whole title block', () => {
+  assert.strictEqual(heroLayout({ heroHeight: 455, barTop: 55, hasStack: true, chipCount: 1, fontScale: 1 }).fadeHeight, 273)
+  const small = heroLayout({ heroHeight: 200, barTop: 20, hasStack: false, chipCount: 4, fontScale: 1.2 })
+  assert.strictEqual(small.fadeHeight, 196)
+})
+
+console.log('\n--- questPage: whereFacts / edge-aware destination ---')
+check('inside the zone: no distance or walk line to contradict it', () => {
+  const dest = { lat: 48.43, lng: -123.37, label: 'x' }
+  assert.deepStrictEqual(whereFacts(dest, here, true), { away: null, walk: null })
+})
+check('outside the zone: distance and walk line', () => {
+  const dest = { lat: 48.4284, lng: -123.3656, label: 'x' }
+  assert.deepStrictEqual(whereFacts(dest, here, false), { away: `0${NB}m away`, walk: 'Right around here' })
+  assert.deepStrictEqual(whereFacts(dest, null, false), { away: null, walk: null })
+})
+check('multi picks the area whose zone edge is nearest, like the zone line', () => {
+  const wide = { lat: 48.4311, lng: -123.3656, label: 'Big park', shape: 'circle', radius_meters: 280 }   // ~300 m to centre, ~20 m to edge
+  const small = { lat: 48.4293, lng: -123.3656, label: 'Small spot', shape: 'circle', radius_meters: 0 } // ~100 m to centre
+  const q = { ...circle, geofence_type: 'multi', quest_geofences: [small, wide] }
+  assert.strictEqual(destination(q, here).label, 'Big park')
 })
 
 console.log('\n--- CI guard: node-tested libs avoid workspace packages ---')

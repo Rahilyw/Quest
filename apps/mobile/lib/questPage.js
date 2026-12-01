@@ -90,9 +90,11 @@ function destination(quest, coords) {
     if (!areas.length) return null
     let pick = areas[0]
     if (coords) {
+      // Nearest zone edge, not centre, so it agrees with the zone line's "toward" spot.
       let best = Infinity
       for (const area of areas) {
-        const d = haversineMeters(coords, { lat: area.lat, lng: area.lng })
+        const radius = area.shape === 'circle' && finite(area.radius_meters) ? area.radius_meters : 0
+        const d = Math.max(0, haversineMeters(coords, { lat: area.lat, lng: area.lng }) - radius)
         if (d < best) {
           best = d
           pick = area
@@ -126,8 +128,58 @@ function directionsUrl(os, dest) {
   return `https://www.google.com/maps/dir/?api=1&destination=${at}&travelmode=walking`
 }
 
+/** Distance and walk lines for Where; none when you're already in the zone, so they never contradict it. */
+function whereFacts(dest, coords, inside) {
+  if (inside || !dest || !coords) return { away: null, walk: null }
+  return { away: distanceAway(dest, coords), walk: walkLine(haversineMeters(coords, dest)) }
+}
+
+const TITLE_LINE = 40
+const TITLE_MAX_SCALE = 1.2
+const BACK = 48
+const BAR_GAP = 12
+const STACK_STAGE = 80
+const STACK_TAG = 8 + 22
+const STACK_CLEAR = 8
+const CHIP_ROW = 30
+const CHIP_GAP = 8
+const BLOCK_BOTTOM = 20
+const BLOCK_GAP = 12
+const FADE_MIN_SHARE = 0.6
+const FADE_HEADROOM = 48
+
+/**
+ * How many title lines fit on the photo between the corner photo stack and the bottom,
+ * and how tall the ink fade must be to sit under the whole title block.
+ */
+function heroLayout(opts) {
+  const scale = Math.min(Math.max(opts.fontScale || 1, 1), TITLE_MAX_SCALE)
+  const lineHeight = TITLE_LINE * scale
+  const reservedTop = opts.hasStack
+    ? opts.barTop + BACK + BAR_GAP + STACK_STAGE + STACK_TAG + STACK_CLEAR
+    : opts.barTop + BACK + BAR_GAP
+  const rows = opts.chipCount > 2 ? 2 : 1
+  const chips = rows * CHIP_ROW + (rows - 1) * CHIP_GAP
+  const reservedBottom = BLOCK_BOTTOM + chips + BLOCK_GAP
+  const fit = Math.floor((opts.heroHeight - reservedTop - reservedBottom) / lineHeight)
+  const titleLines = Math.max(1, Math.min(3, fit))
+  const block = reservedBottom + titleLines * lineHeight + FADE_HEADROOM
+  const fadeHeight = Math.min(opts.heroHeight, Math.max(Math.round(opts.heroHeight * FADE_MIN_SHARE), Math.round(block)))
+  return { titleLines, fadeHeight }
+}
+
 function seeAllLabel(count) {
   return count > 3 ? `See all ${count}` : null
 }
 
-module.exports = { questSteps, heroChips, destination, distanceAway, walkLine, directionsUrl, seeAllLabel }
+module.exports = {
+  questSteps,
+  heroChips,
+  destination,
+  distanceAway,
+  walkLine,
+  whereFacts,
+  heroLayout,
+  directionsUrl,
+  seeAllLabel,
+}

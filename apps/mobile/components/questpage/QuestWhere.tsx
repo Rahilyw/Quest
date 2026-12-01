@@ -7,8 +7,7 @@ import { Linking, Platform, Pressable, StyleSheet, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { ZoneMap } from '@/components/ZoneMap'
 import { Body, BodyStrong, Heading, Small } from '@/components/ui/Text'
-import { destination, directionsUrl, distanceAway, walkLine } from '@/lib/questPage'
-import { haversineMeters } from '@/lib/geo'
+import { destination, directionsUrl, whereFacts } from '@/lib/questPage'
 import { COLOR, RADIUS, SPACE } from '@/lib/theme'
 import type { Quest } from '@/lib/types'
 import { ZoneLine, type ZoneKind } from './ZoneLine'
@@ -36,8 +35,8 @@ export function QuestWhere({ quest, coords, zone, onAskLocation }: QuestWherePro
     )
   }
 
-  const away = distanceAway(dest, coords)
-  const walk = coords ? walkLine(haversineMeters(coords, dest)) : null
+  // Inside the zone, a distance to its centre would contradict "You're in the zone".
+  const { away, walk } = whereFacts(dest, coords, zone.kind === 'inside')
   const openDirections = () => {
     Linking.openURL(directionsUrl(Platform.OS, dest)).catch(() => Linking.openURL(directionsUrl('web', dest)))
   }
