@@ -100,9 +100,15 @@ function formatMeters(meters) {
   return `${Math.round(meters)}${NBSP}m`
 }
 
-/** "350 m · 12 min", or "Anywhere in Victoria" when there is no distance. */
+/**
+ * "350 m · 12 min". "Anywhere in Victoria" only for city-wide and anywhere quests;
+ * a placed quest with no distance (location off) shows just its duration, or nothing.
+ */
 function metaLine(row) {
-  const parts = [row.distanceM == null ? `Anywhere in ${CITY_LABEL}` : formatMeters(row.distanceM)]
+  const type = row.geofence_type || 'circle'
+  const parts = []
+  if (type === 'city' || type === 'none') parts.push(`Anywhere in ${CITY_LABEL}`)
+  else if (row.distanceM != null) parts.push(formatMeters(row.distanceM))
   if (finite(row.duration_min) && row.duration_min > 0) parts.push(`${row.duration_min}${NBSP}min`)
   return parts.join(' · ')
 }
@@ -116,6 +122,30 @@ function mapCountLabel(total, filtered) {
   const noun = total === 1 ? 'quest' : 'quests'
   if (filtered) return total === 0 ? 'No quests match' : `${total} ${noun} match`
   return total === 0 ? `No quests in ${CITY_LABEL} yet` : `${total} ${noun} in ${CITY_LABEL}`
+}
+
+/** The map pill: never claim the city is empty while quests are still loading or failed to load. */
+function mapPillLabel(total, filtered, state) {
+  if (total === 0 && state === 'loading') return 'Finding quests…'
+  if (total === 0 && state === 'error') return null
+  return mapCountLabel(total, filtered)
+}
+
+/** Resolve with the promise's value, or `fallback` if it rejects or takes longer than `ms`. */
+function withTimeout(promise, ms, fallback) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(fallback), ms)
+    Promise.resolve(promise).then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(fallback)
+      },
+    )
+  })
 }
 
 function emptyLine(query) {
@@ -181,6 +211,8 @@ module.exports = {
   metaLine,
   footerLine,
   mapCountLabel,
+  mapPillLabel,
+  withTimeout,
   emptyLine,
   cardLines,
   mapPoints,

@@ -18,9 +18,12 @@ export function decorate(quests: Quest[], coords: Coords | null, counts: Map<str
 export function effectiveSort(mode: SortMode, hasCoords: boolean): SortMode
 export function sortQuests(rows: ListQuest[], mode: SortMode): ListQuest[]
 export function filterQuests(rows: ListQuest[], opts: { category: string | null; query: string }): ListQuest[]
-export function metaLine(row: Pick<ListQuest, 'distanceM' | 'duration_min'>): string
+export function metaLine(row: Pick<ListQuest, 'distanceM' | 'duration_min'> & { geofence_type?: string | null }): string
 export function footerLine(weekCount: number): string
 export function mapCountLabel(total: number, filtered: boolean): string
+export type LoadState = 'loading' | 'error' | 'ready'
+export function mapPillLabel(total: number, filtered: boolean, state: LoadState): string | null
+export function withTimeout<T, F>(promise: Promise<T>, ms: number, fallback: F): Promise<T | F>
 export function emptyLine(query: string): string
 export const cardLines: { readonly title: 1; readonly description: 2 }
 export function mapPoints(quests: Quest[]): MapPoint[]

@@ -9,11 +9,11 @@ import { COLOR } from '@/lib/theme'
 
 export { MAP_PREVIEW_HEIGHT } from './QuestsMapPreview.shared'
 
-export function QuestsMapPreview({ quests, filtered, onOpenMap }: QuestsMapPreviewProps) {
+export function QuestsMapPreview({ quests, filtered, state, onOpenMap }: QuestsMapPreviewProps) {
   return (
     <View style={[styles.frame, { alignItems: 'center', justifyContent: 'center' }]}>
       <Ionicons name="map-outline" size={40} color={COLOR.inkSoft} />
-      <MapOverlays count={quests.length} filtered={filtered} onOpenMap={onOpenMap} />
+      <MapOverlays count={quests.length} filtered={filtered} state={state} onOpenMap={onOpenMap} />
     </View>
   )
 }

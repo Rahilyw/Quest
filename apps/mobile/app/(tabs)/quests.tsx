@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { FlatList, Pressable, RefreshControl, StyleSheet, View, type LayoutChangeEvent } from 'react-native'
-import { useRouter } from 'expo-router'
+import { useFocusEffect, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { endsThisSunday, isNewThisWeek } from '@quest/geofence'
 import { BrandText } from '@/components/BrandText'
@@ -57,11 +57,21 @@ export default function QuestsScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true)
     try {
-      await Promise.all([refetch(), refreshCounts(), location.refresh()])
+      // Location refreshes alongside but never holds the spinner up.
+      location.refresh()
+      await Promise.all([refetch(), refreshCounts()])
     } finally {
       setRefreshing(false)
     }
   }, [refetch, refreshCounts, location.refresh])
+
+  // Re-read position on every visit, e.g. back from Settings after turning location on.
+  const refreshLocation = location.refresh
+  useFocusEffect(
+    useCallback(() => {
+      refreshLocation()
+    }, [refreshLocation]),
+  )
 
   const seenDrop = useRef(false)
   useEffect(() => {
@@ -94,6 +104,7 @@ export default function QuestsScreen() {
       <QuestsMapPreview
         quests={rows}
         filtered={filtered}
+        state={loading ? 'loading' : error && quests.length === 0 ? 'error' : 'ready'}
         onOpenQuest={openQuest}
         onOpenMap={() => router.push('/(tabs)/map')}
       />
@@ -104,7 +115,7 @@ export default function QuestsScreen() {
         onSort={setSort}
         category={category}
         onCategory={setCategory}
-        locationOff={location.coords == null}
+        locationOff={location.status !== 'granted'}
         onEnableLocation={location.request}
       />
     </View>

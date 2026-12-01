@@ -31,7 +31,8 @@ export function QuestCard({ row, onOpen }: { row: ListQuest; onOpen: () => void 
     <Pressable
       onPress={onOpen}
       accessibilityRole="button"
-      accessibilityLabel={`${row.title}. ${cat.label}. ${meta}. ${xp}. ${footer}.`}
+      accessibilityLabel={[row.title, cat.label, meta, xp, footer].filter(Boolean).join('. ') + '.'}
+      accessibilityHint="Opens the quest so you can start it"
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
       <View style={styles.top}>
@@ -76,18 +77,13 @@ export function QuestCard({ row, onOpen }: { row: ListQuest; onOpen: () => void 
             {footer}
           </Small>
         </View>
-        <Pressable
-          onPress={onOpen}
-          hitSlop={6}
-          accessibilityRole="button"
-          accessibilityLabel={`Start ${row.title}`}
-          style={({ pressed }) => [styles.start, pressed && styles.startPressed]}
-        >
+        {/* Part of the card's one button (a nested button is invalid on web and doubles VoiceOver stops). */}
+        <View style={styles.start} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
           <Micro color={COLOR.white} maxFontSizeMultiplier={MAX_SCALE} style={styles.startLabel}>
             Start
           </Micro>
           <Ionicons name="arrow-forward" size={14} color={COLOR.white} />
-        </Pressable>
+        </View>
       </View>
     </Pressable>
   )
@@ -168,6 +164,5 @@ const styles = StyleSheet.create({
     borderRadius: RADIUS.pill,
     backgroundColor: COLOR.ink,
   },
-  startPressed: { backgroundColor: COLOR.inkPressed, transform: [{ scale: 0.97 }] },
   startLabel: { letterSpacing: 0.2 },
 })

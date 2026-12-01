@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import * as Location from 'expo-location'
 import { ensureLocationPermission } from '@/lib/permissions'
-import type { Coords } from '@/lib/questList'
+import { withTimeout, type Coords } from '@/lib/questList'
+
+/** A cached fix younger than this and within this accuracy is good enough for sorting. */
+const CACHE_MAX_AGE_MS = 120_000
+const CACHE_ACCURACY_M = 200
+/** Never let a cold GPS fix hold the screen up longer than this. */
+const FIX_TIMEOUT_MS = 8_000
 
 export type PassiveLocationStatus = 'unknown' | 'granted' | 'denied'
 
@@ -16,12 +22,21 @@ export function usePassiveLocation() {
 
   const read = useCallback(async () => {
     try {
-      const last = await Location.getLastKnownPositionAsync()
+      const cached = await Location.getLastKnownPositionAsync({
+        maxAge: CACHE_MAX_AGE_MS,
+        requiredAccuracy: CACHE_ACCURACY_M,
+      })
       const position =
-        last ?? (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }))
-      setCoords({ lat: position.coords.latitude, lng: position.coords.longitude })
+        cached ??
+        (await withTimeout(
+          Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+          FIX_TIMEOUT_MS,
+          null,
+        ))
+      // No fix in time: keep the last known coords rather than dropping the distances.
+      if (position) setCoords({ lat: position.coords.latitude, lng: position.coords.longitude })
     } catch {
-      setCoords(null)
+      // Keep the last coords; a failed read should not blank the distances.
     }
   }, [])
 

@@ -19,6 +19,8 @@ const {
   cardLines,
   mapPoints,
   regionFor,
+  mapPillLabel,
+  withTimeout,
 } = require(path.join(__dirname, '../lib/questList.js'))
 
 const NB = ' '
@@ -150,8 +152,12 @@ check('metaLine', () => {
   assert.strictEqual(metaLine({ distanceM: 350, duration_min: 12 }), `350${NB}m · 12${NB}min`)
   assert.strictEqual(metaLine({ distanceM: 1640, duration_min: null }), `1.6${NB}km`)
   assert.strictEqual(metaLine({ distanceM: 12400, duration_min: 30 }), `12${NB}km · 30${NB}min`)
-  assert.strictEqual(metaLine({ distanceM: null, duration_min: 20 }), `Anywhere in Victoria · 20${NB}min`)
-  assert.strictEqual(metaLine({ distanceM: null, duration_min: null }), 'Anywhere in Victoria')
+  assert.strictEqual(metaLine({ distanceM: null, duration_min: 20, geofence_type: 'city' }), `Anywhere in Victoria · 20${NB}min`)
+  assert.strictEqual(metaLine({ distanceM: null, duration_min: null, geofence_type: 'none' }), 'Anywhere in Victoria')
+})
+check('metaLine without location never says Anywhere for a placed quest', () => {
+  assert.strictEqual(metaLine({ distanceM: null, duration_min: 20, geofence_type: 'circle' }), `20${NB}min`)
+  assert.strictEqual(metaLine({ distanceM: null, duration_min: null, geofence_type: 'multi' }), '')
 })
 check('footerLine', () => {
   assert.strictEqual(footerLine(0), 'Be the first this week')
@@ -218,4 +224,32 @@ check('regionFor keeps a minimum zoom', () => {
   assert.ok(reg.longitudeDelta >= 0.02)
 })
 
-console.log(`\nquestList: ${passed} passed`)
+console.log('\n--- questList: map pill state ---')
+check('mapPillLabel hides the empty-city line while loading or after an error', () => {
+  assert.strictEqual(mapPillLabel(0, false, 'loading'), 'Finding quests…')
+  assert.strictEqual(mapPillLabel(0, false, 'error'), null)
+  assert.strictEqual(mapPillLabel(0, false, 'ready'), 'No quests in Victoria yet')
+  assert.strictEqual(mapPillLabel(12, false, 'loading'), '12 quests in Victoria')
+  assert.strictEqual(mapPillLabel(0, true, 'ready'), 'No quests match')
+})
+
+async function asyncChecks() {
+  console.log('\n--- questList: withTimeout ---')
+  const slow = new Promise((resolve) => setTimeout(() => resolve('late'), 200))
+  assert.strictEqual(await withTimeout(slow, 20, 'fallback'), 'fallback')
+  passed += 1
+  console.log('  ok  withTimeout returns the fallback when the promise is slow')
+  assert.strictEqual(await withTimeout(Promise.resolve('fast'), 50, 'fallback'), 'fast')
+  passed += 1
+  console.log('  ok  withTimeout returns the value when the promise is fast')
+  assert.strictEqual(await withTimeout(Promise.reject(new Error('gps')), 50, 'fallback'), 'fallback')
+  passed += 1
+  console.log('  ok  withTimeout returns the fallback when the promise rejects')
+}
+
+asyncChecks()
+  .then(() => console.log(`\nquestList: ${passed} passed`))
+  .catch((err) => {
+    console.error(err)
+    process.exit(1)
+  })

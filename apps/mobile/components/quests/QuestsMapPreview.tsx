@@ -13,7 +13,7 @@ import { MapOverlays, styles, type QuestsMapPreviewProps } from './QuestsMapPrev
 
 export { MAP_PREVIEW_HEIGHT } from './QuestsMapPreview.shared'
 
-export function QuestsMapPreview({ quests, filtered, onOpenQuest, onOpenMap }: QuestsMapPreviewProps) {
+export function QuestsMapPreview({ quests, filtered, state, onOpenQuest, onOpenMap }: QuestsMapPreviewProps) {
   const points = useMemo(() => mapPoints(quests), [quests])
   const region = useMemo(() => regionFor(points, CITY), [points])
   const titles = useMemo(() => new Map(quests.map((q) => [q.id, q.title])), [quests])
@@ -22,7 +22,6 @@ export function QuestsMapPreview({ quests, filtered, onOpenQuest, onOpenMap }: Q
     <View style={styles.frame}>
       <MapView
         style={StyleSheet.absoluteFill}
-        initialRegion={region}
         region={region}
         scrollEnabled={false}
         zoomEnabled={false}
@@ -62,7 +61,7 @@ export function QuestsMapPreview({ quests, filtered, onOpenQuest, onOpenMap }: Q
           )
         })}
       </MapView>
-      <MapOverlays count={quests.length} filtered={filtered} onOpenMap={onOpenMap} />
+      <MapOverlays count={quests.length} filtered={filtered} state={state} onOpenMap={onOpenMap} />
     </View>
   )
 }

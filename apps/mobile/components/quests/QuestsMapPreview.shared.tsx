@@ -2,7 +2,7 @@
 import { Pressable, StyleSheet, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { Small } from '@/components/ui/Text'
-import { mapCountLabel } from '@/lib/questList'
+import { mapPillLabel, type LoadState } from '@/lib/questList'
 import { COLOR, RADIUS, SHADOW, SPACE } from '@/lib/theme'
 import type { Quest } from '@/lib/types'
 
@@ -12,17 +12,32 @@ export const PIN = 22
 export interface QuestsMapPreviewProps {
   quests: Quest[]
   filtered: boolean
+  /** Loading or failed with nothing to show hides the count instead of claiming an empty city. */
+  state: LoadState
   onOpenQuest: (id: string) => void
   onOpenMap: () => void
 }
 
 /** Count pill and "See the map", shared with the web stand-in. */
-export function MapOverlays({ count, filtered, onOpenMap }: { count: number; filtered: boolean; onOpenMap: () => void }) {
+export function MapOverlays({
+  count,
+  filtered,
+  state,
+  onOpenMap,
+}: {
+  count: number
+  filtered: boolean
+  state: LoadState
+  onOpenMap: () => void
+}) {
+  const label = mapPillLabel(count, filtered, state)
   return (
     <>
-      <View style={[styles.pill, styles.countPill]} pointerEvents="none">
-        <Small maxFontSizeMultiplier={1.3}>{mapCountLabel(count, filtered)}</Small>
-      </View>
+      {label ? (
+        <View style={[styles.pill, styles.countPill]} pointerEvents="none">
+          <Small maxFontSizeMultiplier={1.3}>{label}</Small>
+        </View>
+      ) : null}
       <Pressable
         onPress={onOpenMap}
         accessibilityRole="link"
