@@ -1,68 +1,43 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import {
-  AppState,
-  Image,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  useWindowDimensions,
-  View,
-  ActivityIndicator,
-} from 'react-native'
+import { AppState, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import * as Location from 'expo-location'
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { endsThisSunday, formatDropLabel, isNewThisWeek, isQuestActive } from '@quest/geofence'
-import { Sticker, questStickerAlt } from '@/components/Sticker'
 import { PhotoViewer } from '@/components/PhotoViewer'
-import { Pillow, PILLOW_SIZES } from '@/components/Pillow'
+import { QuestHero } from '@/components/questpage/QuestHero'
+import { QuestHeroSkeleton } from '@/components/questpage/QuestHeroSkeleton'
+import { QuestPhotos } from '@/components/questpage/QuestPhotos'
+import { QuestSteps } from '@/components/questpage/QuestSteps'
+import { QuestWhere } from '@/components/questpage/QuestWhere'
+import type { ZoneKind } from '@/components/questpage/ZoneLine'
 import { SkeletonFolder } from '@/components/ui/SkeletonFolder'
 import { Body, BodyStrong, Heading, Micro, Small } from '@/components/ui/Text'
 import { useGeofenceCheck } from '@/hooks/useGeofenceCheck'
 import { useQuest } from '@/hooks/useQuests'
-import { useQuestPhotos, type QuestPhoto } from '@/hooks/useQuestPhotos'
+import { useQuestPhotos } from '@/hooks/useQuestPhotos'
 import { useXpBoosts } from '@/hooks/useXpBoosts'
-import { ZoneLine } from '@/components/questpage/ZoneLine'
 import { questSourceFromParam, track, trackXpBoostSeen } from '@/lib/analytics'
-import { plural, xpLabel } from '@/lib/copy'
-import { formatRelativeTime } from '@/lib/relativeTime'
-import { BYPASS_GEOFENCE, getQuestCoverImage, TAB_BAR_CLEARANCE } from '@/lib/constants'
+import { BYPASS_GEOFENCE, TAB_BAR_CLEARANCE } from '@/lib/constants'
 import { ensureLocationPermission } from '@/lib/permissions'
+import { questSteps } from '@/lib/questPage'
 import { paramAsString } from '@/lib/routeParams'
-import { sizedImageUrl } from '@/lib/sizedImageUrl'
-import { questMeta } from '@/lib/thisWeek'
-import { COLOR, getCategory, RADIUS, SHADOW, SPACE, SPONSORED } from '@/lib/theme'
+import { COLOR, getCategory, RADIUS, SPACE, SPONSORED, withAlpha } from '@/lib/theme'
 import { outsideZoneCopy } from '@/lib/zoneStatus'
-import type { Quest } from '@/lib/types'
 
 const PHOTO_LIMIT = 24
+const HERO_SHARE = 0.56
+const SECTION_GAP = SPACE.s6 + SPACE.s1
 
 type Coords = { lat: number; lng: number; accuracy: number | null }
 type Permission = 'checking' | 'granted' | 'denied'
 
-const FAN = [
-  { rotate: '-9deg', left: 0, top: 6 },
-  { rotate: '6deg', left: 12, top: 0 },
-  { rotate: '0deg', left: 18, top: 3 },
-] as const
-
-function fanLayers(photos: QuestPhoto[]) {
-  const trio = photos.slice(0, 3)
-  if (trio.length <= 1) {
-    return trio.map((photo) => ({ photo, rotate: '0deg', left: 0, top: 0, z: 1 }))
-  }
-  const oldestFirst = [...trio].reverse()
-  const start = FAN.length - oldestFirst.length
-  return oldestFirst.map((photo, i) => ({
-    photo,
-    rotate: FAN[start + i].rotate,
-    left: FAN[start + i].left,
-    top: FAN[start + i].top,
-    z: i + 1,
-  }))
-}
-
+/**
+ * The quest page (BRAND.md §7): a poster of the place with the title, XP and facts on the
+ * photo, then how it works, where to go, any sponsor reward and other players' photos.
+ * Every section leads to Start quest, which stays pinned at the bottom.
+ */
 export default function QuestDetail() {
   const { id, source } = useLocalSearchParams<{ id: string; source?: string }>()
   const questId = paramAsString(id) ?? null
@@ -190,25 +165,19 @@ export default function QuestDetail() {
     router.push(`/submit/${quest.id}`)
   }, [quest, router])
 
+  const askLocation = useCallback(() => {
+    ensureLocationPermission().then((granted) => {
+      if (granted) readLocation()
+    })
+  }, [readLocation])
+
+  const heroHeight = Math.round(windowHeight * HERO_SHARE)
   const footerPad = Math.max(insets.bottom, SPACE.s3)
-  const footerHeight = SPACE.s3 + 52 + footerPad
-  const contentBottom = Math.max(footerHeight, insets.bottom + TAB_BAR_CLEARANCE) + SPACE.s4
 
   if (loading) {
     return (
-      <View style={styles.screen} accessibilityLabel="Finding this quest" accessibilityRole="progressbar">
-        <View style={[styles.hero, { height: Math.round(windowHeight * 0.46) }]}>
-          <View style={[styles.topBar, { top: insets.top + SPACE.s2 }]}>
-            <Pressable
-              onPress={() => router.back()}
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              style={styles.back}
-            >
-              <Ionicons name="chevron-back" size={22} color={COLOR.ink} />
-            </Pressable>
-          </View>
-        </View>
+      <View style={styles.screen}>
+        <QuestHeroSkeleton height={heroHeight} topInset={insets.top} onBack={() => router.back()} />
         <SkeletonFolder style={styles.skeleton} lines={3} />
       </View>
     )
@@ -232,18 +201,10 @@ export default function QuestDetail() {
   }
 
   const category = getCategory(quest.category)
-  const heroHeight = Math.round(windowHeight * 0.46)
-  const coverUri = sizedImageUrl(getQuestCoverImage(quest), { width: 1200, height: 800 })
-  const meta = questMeta(quest)
-  const showBoost = questHasBoost(quest.id)
-  const xpFact = showBoost ? `${xpLabel(quest.xp_reward)}, 2x today` : xpLabel(quest.xp_reward)
-  const facts = meta ? `${meta}, ${xpFact}` : xpFact
-  const description = quest.description?.trim()
-  const layers = fanLayers(photos)
-  const preview = photos.slice(0, 3)
-  const showStack = photos.length > 0
+  const boosted = questHasBoost(quest.id)
+  const now = new Date()
 
-  let zone: 'hidden' | 'checking' | 'inside' | 'outside' | 'denied' = 'hidden'
+  let zone: ZoneKind | 'hidden' = 'hidden'
   let zoneText = ''
   if (requiresLocation) {
     if (permission === 'denied') {
@@ -261,230 +222,91 @@ export default function QuestDetail() {
     }
   }
 
-  // BRAND.md 8b: outside the zone the primary button is disabled and the zone line says why.
+  // BRAND.md 8b: outside the zone the primary button is disabled and the reason sits above it.
   const outsideZone = zone === 'outside'
-  const live = isQuestActive(quest, new Date())
+  const live = isQuestActive(quest, now)
   const windowNote = live
     ? null
-    : quest.active_from && new Date(quest.active_from) > new Date()
+    : quest.active_from && new Date(quest.active_from) > now
       ? `Drops ${formatDropLabel(quest.active_from)}. It isn’t out yet.`
       : 'This quest has ended.'
+  const disabled = outsideZone || !live
+  const disabledReason = !live ? windowNote : outsideZone ? zoneText : null
+  const endsSoon = live && endsThisSunday(quest, now)
+  const footerHeight = SPACE.s3 + 52 + footerPad + (disabledReason ? 26 : 0)
+  const contentBottom = Math.max(footerHeight, insets.bottom + TAB_BAR_CLEARANCE) + SPACE.s4
+  const hasSticker = !!quest.cutout_url
 
   return (
     <View style={styles.screen}>
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: contentBottom }}
-      >
-        <View style={[styles.hero, { height: heroHeight }]}>
-          <Image
-            source={{ uri: coverUri }}
-            style={StyleSheet.absoluteFill}
-            resizeMode="cover"
-            accessibilityLabel={`${quest.title}, place photo`}
-          />
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: contentBottom }}>
+        <QuestHero
+          quest={quest}
+          boosted={boosted}
+          height={heroHeight}
+          topInset={insets.top}
+          photos={photos}
+          weeklyCount={weeklyCount}
+          onBack={() => router.back()}
+          onOpenPhotos={() => setViewerIndex(0)}
+        />
 
-          <View style={[styles.topBar, { top: insets.top + SPACE.s2 }]}>
-            <Pressable
-              onPress={() => router.back()}
-              accessibilityRole="button"
-              accessibilityLabel="Back"
-              style={styles.back}
-            >
-              <Ionicons name="chevron-back" size={22} color={COLOR.ink} />
-            </Pressable>
-            <View style={styles.catPill} accessible accessibilityLabel={category.label}>
-              <Ionicons
-                name={category.icon as keyof typeof Ionicons.glyphMap}
-                size={14}
-                color={COLOR.ink}
-                accessibilityElementsHidden
-                importantForAccessibility="no"
-              />
-              <Small>{category.label}</Small>
-            </View>
-          </View>
-
-          {showStack ? (
-            <Pressable
-              onPress={() => setViewerIndex(0)}
-              accessibilityRole="button"
-              accessibilityLabel={
-                weeklyCount > 0
-                  ? `${weeklyCount} this week. Opens photos from here.`
-                  : 'Opens photos from here.'
-              }
-              style={[styles.stack, { top: insets.top + SPACE.s2 + 48 + SPACE.s3 }]}
-            >
-              <View style={styles.stackStage}>
-                {layers.map((layer) => (
-                  <Pillow
-                    key={layer.photo.id}
-                    uri={sizedImageUrl(layer.photo.photo_url, { width: 186, height: 210 })}
-                    {...PILLOW_SIZES.row}
-                    style={{
-                      position: 'absolute',
-                      left: layer.left,
-                      top: layer.top,
-                      zIndex: layer.z,
-                      transform: [{ rotate: layer.rotate }],
-                      ...SHADOW.stack,
-                    }}
-                  />
-                ))}
-              </View>
-              {weeklyCount > 0 ? (
-                <View style={styles.tag}>
-                  <Micro color={COLOR.white} tabular>
-                    {weeklyCount} this week
-                  </Micro>
+        <View style={[styles.body, { paddingTop: hasSticker ? 36 : SPACE.s5 }]}>
+          {quest.suggester_username || endsSoon || windowNote ? (
+            <View style={styles.notes}>
+              {quest.suggester_username ? <Small tone="soft">{`Quest by @${quest.suggester_username}`}</Small> : null}
+              {endsSoon ? (
+                <View style={styles.endsPill}>
+                  <Micro color={COLOR.white}>Ends Sunday</Micro>
                 </View>
               ) : null}
-            </Pressable>
-          ) : null}
-
-          {quest.cover_image_url ? (
-            <View style={styles.credit}>
-              <Micro color={COLOR.white}>Photo: Quest!</Micro>
+              {windowNote ? <Small>{windowNote}</Small> : null}
             </View>
           ) : null}
-        </View>
 
-        <View style={styles.body}>
-          <View pointerEvents="none" style={styles.cutout}>
-            <Sticker uri={quest.cutout_url} size={112} tilt={-6} alt={questStickerAlt(quest)} />
-          </View>
+          <QuestSteps steps={questSteps(quest, { boosted })} color={category.color} />
 
-          <View style={styles.copy}>
-          <View style={styles.headingBlock}>
-            <Heading>{quest.title}</Heading>
-            {quest.suggester_username ? (
-              <Small tone="soft">{`Quest by @${quest.suggester_username}`}</Small>
-            ) : null}
-            <Small tone="soft">{facts}</Small>
-            {windowNote ? <Small>{windowNote}</Small> : null}
-          </View>
-
-          {description ? <Body tone="soft">{description}</Body> : null}
-
-          {zone !== 'hidden' ? (
-            <ZoneLine
-              kind={zone}
-              text={zoneText}
-              onAsk={() => {
-                ensureLocationPermission().then((granted) => {
-                  if (granted) readLocation()
-                })
-              }}
-            />
+          {/* Anywhere quests: step 1 already says it; a Where section would only repeat it. */}
+          {quest.geofence_type !== 'none' ? (
+            <QuestWhere quest={quest} coords={coords} zone={{ kind: zone, text: zoneText }} onAskLocation={askLocation} />
           ) : null}
 
           {quest.is_sponsored ? (
-            <View style={styles.sponsored}>
-              <Micro color={SPONSORED.onColor}>Sponsored</Micro>
-              {quest.sponsor_name ? (
-                <BodyStrong color={SPONSORED.onColor}>{quest.sponsor_name}</BodyStrong>
-              ) : null}
-              {quest.sponsor_reward ? (
-                <Small color={SPONSORED.onColor}>{quest.sponsor_reward}</Small>
-              ) : null}
+            <View style={styles.sponsor}>
+              <Micro>{quest.sponsor_name ? `Sponsored by ${quest.sponsor_name}` : 'Sponsored'}</Micro>
+              {quest.sponsor_reward ? <BodyStrong>{quest.sponsor_reward}</BodyStrong> : null}
             </View>
           ) : null}
 
-          <View style={styles.photos}>
-            <BodyStrong>Photos from here</BodyStrong>
-            {photosLoading && photos.length === 0 ? (
-              <Small tone="soft">Loading photos…</Small>
-            ) : (
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.photoRow}
-              >
-                {preview.map((photo, index) => {
-                  const when = formatRelativeTime(photo.completed_at)
-                  return (
-                  <Pressable
-                    key={photo.id}
-                    onPress={() => setViewerIndex(index)}
-                    accessibilityRole="button"
-                    accessibilityLabel={`${photo.username}, ${when || plural(photo.like_count, 'like')}`}
-                    style={({ pressed }) => [styles.photoCol, pressed && styles.pressed]}
-                  >
-                    <Pillow
-                      uri={sizedImageUrl(photo.photo_url, { width: 186, height: 210 })}
-                      {...PILLOW_SIZES.row}
-                    />
-                    <Small numberOfLines={1} style={styles.photoName}>
-                      {photo.username}
-                    </Small>
-                    {when ? (
-                      <Micro tone="soft" tabular style={styles.photoWhen}>
-                        {when}
-                      </Micro>
-                    ) : (
-                      <View style={styles.photoLikes}>
-                        <Ionicons
-                          name="heart-outline"
-                          size={12}
-                          color={COLOR.inkSoft}
-                          accessibilityElementsHidden
-                          importantForAccessibility="no"
-                        />
-                        <Micro tone="soft" tabular>
-                          {photo.like_count}
-                        </Micro>
-                      </View>
-                    )}
-                  </Pressable>
-                  )
-                })}
-                <Pressable
-                  onPress={startQuest}
-                  accessibilityRole="button"
-                  accessibilityLabel="You next"
-                  accessibilityHint="Start this quest and take the photo"
-                  style={({ pressed }) => [styles.photoCol, pressed && styles.pressed]}
-                >
-                  <View style={styles.youSlot}>
-                    <Ionicons
-                      name="camera-outline"
-                      size={20}
-                      color={COLOR.inkSoft}
-                      accessibilityElementsHidden
-                      importantForAccessibility="no"
-                    />
-                  </View>
-                  <Micro tone="soft">You next</Micro>
-                </Pressable>
-              </ScrollView>
-            )}
-          </View>
-          </View>
+          <QuestPhotos
+            photos={photos}
+            loading={photosLoading}
+            onOpen={(index) => setViewerIndex(index)}
+            onStart={startQuest}
+          />
         </View>
       </ScrollView>
 
       <View style={[styles.footer, { paddingBottom: footerPad }]}>
+        {disabledReason ? (
+          <Small tone="soft" style={styles.reason} numberOfLines={1}>
+            {disabledReason}
+          </Small>
+        ) : null}
         <Pressable
           onPress={startQuest}
-          disabled={outsideZone || !live}
+          disabled={disabled}
           accessibilityRole="button"
           accessibilityLabel={`Start quest: ${quest.title}`}
-          accessibilityHint={!live ? windowNote ?? 'Not available' : outsideZone ? zoneText : 'Takes you to the photo submission screen'}
-          accessibilityState={{ disabled: outsideZone || !live }}
-          style={({ pressed }) => [
-            styles.start,
-            (outsideZone || !live) && styles.startOff,
-            pressed && !outsideZone && live && styles.startPressed,
-          ]}
+          accessibilityHint={disabledReason ?? 'Takes you to the photo submission screen'}
+          accessibilityState={{ disabled }}
+          style={({ pressed }) => [styles.start, disabled && styles.startOff, pressed && !disabled && styles.startPressed]}
         >
-          <BodyStrong color={outsideZone || !live ? COLOR.inkSoft : COLOR.white}>
-            {live ? 'Start quest' : 'Not available'}
-          </BodyStrong>
+          <BodyStrong color={disabled ? COLOR.inkSoft : COLOR.white}>{live ? 'Start quest' : 'Not available'}</BodyStrong>
           <Ionicons
             name="camera-outline"
             size={20}
-            color={outsideZone || !live ? COLOR.inkSoft : COLOR.white}
+            color={disabled ? COLOR.inkSoft : COLOR.white}
             accessibilityElementsHidden
             importantForAccessibility="no"
           />
@@ -504,14 +326,8 @@ export default function QuestDetail() {
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: COLOR.paper,
-  },
-  missing: {
-    paddingHorizontal: SPACE.s5,
-    gap: SPACE.s3,
-  },
+  screen: { flex: 1, backgroundColor: COLOR.paper },
+  missing: { paddingHorizontal: SPACE.s5, gap: SPACE.s3 },
   missingBtn: {
     alignSelf: 'flex-start',
     marginTop: SPACE.s2,
@@ -522,129 +338,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  skeleton: {
-    paddingHorizontal: SPACE.s4,
-    paddingTop: SPACE.s5,
-  },
-  hero: {
-    backgroundColor: COLOR.paperDeep,
-    overflow: 'hidden',
-  },
-  topBar: {
-    position: 'absolute',
-    left: SPACE.s4,
-    right: SPACE.s4,
-    zIndex: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  back: {
-    width: 48,
-    height: 48,
-    borderRadius: RADIUS.pill,
-    backgroundColor: COLOR.white,
-    alignItems: 'center',
-    justifyContent: 'center',
-    ...SHADOW.float,
-  },
-  catPill: {
-    backgroundColor: COLOR.white,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: SPACE.s3,
-    paddingVertical: SPACE.s2,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACE.s1,
-    ...SHADOW.float,
-  },
-  stack: {
-    position: 'absolute',
-    left: SPACE.s4,
-    zIndex: 3,
-  },
-  stackStage: {
-    width: 96,
-    height: 80,
-  },
-  tag: {
-    alignSelf: 'flex-start',
-    marginTop: SPACE.s2,
+  skeleton: { paddingHorizontal: SPACE.s4, paddingTop: SPACE.s5 },
+  body: { paddingHorizontal: SPACE.s4, gap: SECTION_GAP },
+  notes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: SPACE.s2, marginBottom: -SPACE.s3 },
+  endsPill: {
     backgroundColor: COLOR.ink,
     borderRadius: RADIUS.pill,
     paddingHorizontal: SPACE.s2,
     paddingVertical: SPACE.s1,
   },
-  credit: {
-    position: 'absolute',
-    left: SPACE.s4,
-    bottom: SPACE.s4,
-    zIndex: 2,
-    backgroundColor: COLOR.scrim,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: SPACE.s2,
-    paddingVertical: SPACE.s1,
-  },
-  body: {
-    paddingHorizontal: SPACE.s4,
-  },
-  cutout: {
-    alignItems: 'flex-end',
-    marginTop: -56,
-    marginBottom: -56,
-    zIndex: 2,
-  },
-  copy: {
-    gap: SPACE.s4,
-    paddingTop: SPACE.s3,
-  },
-  headingBlock: {
-    paddingRight: 120,
-    gap: SPACE.s2,
-  },
-  sponsored: {
-    backgroundColor: SPONSORED.color,
+  sponsor: {
+    backgroundColor: withAlpha(SPONSORED.color, 0.18),
+    borderWidth: 1,
+    borderColor: SPONSORED.deep,
     borderRadius: RADIUS.card,
     padding: SPACE.s4,
     gap: SPACE.s1,
-  },
-  photos: {
-    gap: SPACE.s3,
-  },
-  photoRow: {
-    gap: SPACE.s3,
-    paddingRight: SPACE.s2,
-  },
-  photoCol: {
-    width: 84,
-    alignItems: 'center',
-    gap: SPACE.s1,
-  },
-  photoName: {
-    alignSelf: 'stretch',
-    textAlign: 'center',
-  },
-  photoWhen: {
-    alignSelf: 'stretch',
-    textAlign: 'center',
-  },
-  photoLikes: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: SPACE.s1,
-  },
-  youSlot: {
-    width: PILLOW_SIZES.row.width,
-    height: PILLOW_SIZES.row.height,
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: COLOR.inkFaint,
-    borderRadius: RADIUS.control,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  pressed: {
-    transform: [{ scale: 0.97 }],
   },
   footer: {
     position: 'absolute',
@@ -653,8 +362,12 @@ const styles = StyleSheet.create({
     bottom: 0,
     paddingHorizontal: SPACE.s4,
     paddingTop: SPACE.s3,
+    gap: SPACE.s2,
     backgroundColor: COLOR.paper,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLOR.rule,
   },
+  reason: { textAlign: 'center' },
   start: {
     minHeight: 52,
     borderRadius: RADIUS.pill,
@@ -665,11 +378,6 @@ const styles = StyleSheet.create({
     gap: SPACE.s2,
     paddingHorizontal: SPACE.s5,
   },
-  startOff: {
-    backgroundColor: COLOR.disabledFill,
-  },
-  startPressed: {
-    backgroundColor: COLOR.inkPressed,
-    transform: [{ scale: 0.97 }],
-  },
+  startOff: { backgroundColor: COLOR.disabledFill },
+  startPressed: { backgroundColor: COLOR.inkPressed, transform: [{ scale: 0.97 }] },
 })

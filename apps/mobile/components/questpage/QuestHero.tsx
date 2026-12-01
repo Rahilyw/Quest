@@ -84,8 +84,6 @@ export function QuestHero({ quest, boosted, height, topInset, photos, weeklyCoun
           height={fadeHeight}
           style={[styles.fade, { height: fadeHeight }]}
           pointerEvents="none"
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
         >
           <Defs>
             <LinearGradient id="questHeroFade" x1="0" y1="0" x2="0" y2="1">
