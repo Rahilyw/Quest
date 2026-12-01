@@ -27,9 +27,7 @@ export interface FeedPost {
     cover_image_url: string | null
   }
   viewerReported: boolean
-  like_count: number
   comment_count: number
-  viewer_liked: boolean
   reactions: ReactionState
 }
 
@@ -139,9 +137,7 @@ export function useActivityFeed(
           user: row.profile!,
           quest: row.quest!,
           viewerReported: reportedIdsRef.current.has(row.id),
-          like_count: row.likes?.[0]?.count ?? 0,
           comment_count: row.comments?.[0]?.count ?? 0,
-          viewer_liked: viewerLiked.has(row.id),
           reactions: reactionState({
             like_count: row.likes?.[0]?.count ?? 0,
             reactions: row.reactions ?? [],

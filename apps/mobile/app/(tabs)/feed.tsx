@@ -4,7 +4,7 @@ import { useFocusEffect, useRouter } from 'expo-router'
 import { Ionicons } from '@expo/vector-icons'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import MapView, { Marker } from 'react-native-maps'
-import { FeedBubble } from '@/components/FeedBubble'
+import { PostBubble } from '@/components/feed/PostBubble'
 import { SkeletonBubbleStack } from '@/components/ui/SkeletonBubble'
 import { Body, BodyStrong, Micro, Small, Title } from '@/components/ui/Text'
 import { useActivityFeed, type FeedMode } from '@/hooks/useActivityFeed'
@@ -170,12 +170,12 @@ export default function FeedScreen() {
         ) : (
           <View>
             {posts.map((post, index) => (
-              <FeedBubble
+              <PostBubble
                 key={post.id}
                 post={post}
+                index={index}
+                isLast={index === posts.length - 1}
                 currentUserId={profile?.id}
-                zIndex={posts.length - index}
-                overlap={index < posts.length - 1}
                 onReported={() => refetch()}
                 onBlocked={() => {
                   refetchBlocks()
