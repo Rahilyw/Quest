@@ -86,7 +86,7 @@ function groupStories(rows, now) {
   const byQuest = new Map()
   for (const r of rows) {
     if (!r.quest || !r.profile) continue
-    if (new Date(r.completed_at).getTime() < cutoff) continue
+    if (!(new Date(r.completed_at).getTime() >= cutoff)) continue
     let g = byQuest.get(r.quest_id)
     if (!g) {
       g = {

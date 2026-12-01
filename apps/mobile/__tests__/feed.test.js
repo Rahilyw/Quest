@@ -129,6 +129,21 @@ check('stories', () => {
   })
 })
 
+check('stories drop invalid dates', () => {
+  const now = new Date('2026-12-01T20:00:00Z')
+  const row = (id, q, at) => ({
+    id, quest_id: q, completed_at: at, user_id: 'u' + id, photo_url: 'p' + id, selfie_url: null,
+    profile: { username: 'n' + id, avatar_url: null },
+    quest: { title: 'T' + q, category: 'food', cutout_url: null, cover_image_url: null },
+  })
+  const g = groupStories(
+    [row('1', 'A', 'garbage'), row('2', 'B', null), row('3', 'C', '2026-12-01T19:00:00Z'), row('4', 'C', 'nope')],
+    now,
+  )
+  deepStrictEqual(g.map((x) => [x.questId, x.count]), [['C', 1]])
+  deepStrictEqual(g[0].photos.map((p) => p.id), ['3'])
+})
+
 check('default tab', () => {
   strictEqual(defaultFeedMode(0), 'city')
   strictEqual(defaultFeedMode(3), 'following')
