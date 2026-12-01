@@ -2,10 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Image,
   KeyboardAvoidingView,
   Linking,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   TextInput,
   View,
@@ -634,9 +636,26 @@ export default function Submit() {
       ) : step === 'review' && !submitting ? (
         <KeyboardAvoidingView
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          style={styles.message}
+          style={styles.review}
         >
-          <Body color={COLOR.white} style={styles.messageText}>Ready to post?</Body>
+         <ScrollView
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[styles.reviewContent, { paddingTop: insets.top + SPACE.s8, paddingBottom: insets.bottom + SPACE.s4 }]}
+         >
+          <View style={styles.reviewPhotoWrap}>
+            {placePhoto ? (
+              <Image
+                source={{ uri: placePhoto }}
+                style={styles.reviewPhoto}
+                accessibilityLabel="Your photo of the place"
+              />
+            ) : null}
+            {selfiePhoto ? (
+              <View style={styles.reviewSelfie}>
+                <Pillow uri={selfiePhoto} {...PILLOW_SIZES.row} edge="white" accessibilityLabel="Your selfie" />
+              </View>
+            ) : null}
+          </View>
           <View style={styles.captionWrap}>
             <TextInput
               value={captionText}
@@ -651,7 +670,7 @@ export default function Submit() {
               style={styles.captionInput}
             />
             {captionCounter(captionText) ? (
-              <Micro tone="soft" style={styles.captionCounter}>
+              <Micro color={COLOR.white} style={styles.captionCounter}>
                 {captionCounter(captionText)}
               </Micro>
             ) : null}
@@ -667,6 +686,15 @@ export default function Submit() {
           >
             <Body style={styles.btnLabel}>Submit</Body>
           </Pressable>
+          <Pressable
+            onPress={retake}
+            style={styles.skip}
+            accessibilityRole="button"
+            accessibilityLabel="Retake photo"
+          >
+            <Body color={COLOR.white} style={styles.btnLabel}>Retake photo</Body>
+          </Pressable>
+         </ScrollView>
         </KeyboardAvoidingView>
       ) : step === 'upload' || submitting ? (
         <View style={styles.message}>
@@ -894,6 +922,24 @@ const styles = StyleSheet.create({
   },
   btnLabel: {
     fontFamily: FONT.black,
+  },
+  review: { flex: 1 },
+  reviewContent: {
+    alignItems: 'center',
+    gap: SPACE.s4,
+    paddingHorizontal: SPACE.s4,
+  },
+  reviewPhotoWrap: { alignSelf: 'stretch' },
+  reviewPhoto: {
+    width: '100%',
+    aspectRatio: 4 / 3,
+    borderRadius: 18,
+    backgroundColor: COLOR.ink,
+  },
+  reviewSelfie: {
+    position: 'absolute',
+    top: SPACE.s2,
+    left: SPACE.s2,
   },
   captionWrap: {
     alignSelf: 'stretch',
