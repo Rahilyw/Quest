@@ -1,342 +1,383 @@
-import { useEffect } from 'react'
-import { View, Text, StyleSheet, TouchableOpacity, ScrollView, Image } from 'react-native'
-import { useLocalSearchParams, useRouter } from 'expo-router'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AppState, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import * as Location from 'expo-location'
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { endsThisSunday, formatDropLabel, isNewThisWeek, isQuestActive } from '@quest/geofence'
+import { PhotoViewer } from '@/components/PhotoViewer'
+import { QuestHero } from '@/components/questpage/QuestHero'
+import { QuestHeroSkeleton } from '@/components/questpage/QuestHeroSkeleton'
+import { QuestPhotos } from '@/components/questpage/QuestPhotos'
+import { QuestSteps } from '@/components/questpage/QuestSteps'
+import { QuestWhere } from '@/components/questpage/QuestWhere'
+import type { ZoneKind } from '@/components/questpage/ZoneLine'
+import { SkeletonFolder } from '@/components/ui/SkeletonFolder'
+import { Body, BodyStrong, Heading, Micro, Small } from '@/components/ui/Text'
+import { useGeofenceCheck } from '@/hooks/useGeofenceCheck'
 import { useQuest } from '@/hooks/useQuests'
-import { formatGeofenceLabel } from '@quest/geofence'
-import { track, type QuestSource } from '@/lib/analytics'
-import {
-  CATEGORY_COLORS,
-  COLORS,
-  FONT_DISPLAY,
-  RADIUS,
-  SPACING,
-  getDifficulty,
-  getQuestCoverImage,
-} from '@/lib/constants'
-import { getCategory } from '@/lib/theme'
-import { sizedImageUrl } from '@/lib/sizedImageUrl'
+import { useQuestPhotos } from '@/hooks/useQuestPhotos'
+import { useXpBoosts } from '@/hooks/useXpBoosts'
+import { questSourceFromParam, track, trackXpBoostSeen } from '@/lib/analytics'
+import { BYPASS_GEOFENCE, TAB_BAR_CLEARANCE } from '@/lib/constants'
+import { ensureLocationPermission } from '@/lib/permissions'
+import { questSteps } from '@/lib/questPage'
+import { paramAsString } from '@/lib/routeParams'
+import { COLOR, getCategory, RADIUS, SPACE, SPONSORED, withAlpha } from '@/lib/theme'
+import { outsideZoneCopy } from '@/lib/zoneStatus'
 
+const PHOTO_LIMIT = 24
+const HERO_SHARE = 0.56
+const SECTION_GAP = SPACE.s6 + SPACE.s1
+
+type Coords = { lat: number; lng: number; accuracy: number | null }
+type Permission = 'checking' | 'granted' | 'denied'
+
+/**
+ * The quest page (BRAND.md §7): a poster of the place with the title, XP and facts on the
+ * photo, then how it works, where to go, any sponsor reward and other players' photos.
+ * Every section leads to Start quest, which stays pinned at the bottom.
+ */
 export default function QuestDetail() {
   const { id, source } = useLocalSearchParams<{ id: string; source?: string }>()
+  const questId = paramAsString(id) ?? null
   const router = useRouter()
   const insets = useSafeAreaInsets()
+  const { height: windowHeight } = useWindowDimensions()
   const { quest, loading } = useQuest(id)
+  const { photos, weeklyCount, loading: photosLoading, refetch } = useQuestPhotos(questId, PHOTO_LIMIT)
+  const { questHasBoost, boosts } = useXpBoosts(!!questId)
+  const [coords, setCoords] = useState<Coords | null>(null)
+  const [permission, setPermission] = useState<Permission>('checking')
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null)
+  const boostSeen = useRef(false)
+
+  const { insideGeofence, requiresLocation } = useGeofenceCheck(quest, coords, BYPASS_GEOFENCE)
+
+  const watchRef = useRef<Location.LocationSubscription | null>(null)
+
+  const readLocation = useCallback(async (alive: () => boolean = () => true) => {
+    const stopWatch = () => {
+      watchRef.current?.remove()
+      watchRef.current = null
+    }
+    const current = await Location.getForegroundPermissionsAsync()
+    if (!alive()) return
+    let granted = current.granted
+    if (!granted && current.status === Location.PermissionStatus.UNDETERMINED) {
+      const asked = await Location.requestForegroundPermissionsAsync()
+      if (!alive()) return
+      granted = asked.granted
+    }
+    if (!alive()) return
+    if (!granted) {
+      stopWatch()
+      setPermission('denied')
+      setCoords(null)
+      return
+    }
+    setPermission('granted')
+    const apply = (location: Location.LocationObject) => {
+      setCoords({
+        lat: location.coords.latitude,
+        lng: location.coords.longitude,
+        accuracy: location.coords.accuracy,
+      })
+    }
+    try {
+      const location = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High })
+      if (!alive()) return
+      apply(location)
+    } catch {
+      if (!alive()) return
+      setCoords(null)
+      return
+    }
+    try {
+      stopWatch()
+      const watch = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.High, distanceInterval: 20 },
+        (fix) => {
+          if (alive()) apply(fix)
+        },
+      )
+      if (!alive()) {
+        watch.remove()
+        return
+      }
+      watchRef.current = watch
+    } catch {
+      // The first fix still stands if the watch cannot start.
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!quest || !requiresLocation) return
+    let cancelled = false
+    const alive = () => !cancelled
+    readLocation(alive)
+    const sub = AppState.addEventListener('change', (next) => {
+      if (next === 'active') readLocation(alive)
+    })
+    return () => {
+      cancelled = true
+      watchRef.current?.remove()
+      watchRef.current = null
+      sub.remove()
+    }
+  }, [quest?.id, requiresLocation, readLocation])
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!questId) return
+      refetch()
+    }, [questId, refetch]),
+  )
 
   useEffect(() => {
     if (!quest) return
-    const questSource: QuestSource =
-      source === 'explore' || source === 'map' || source === 'feed' || source === 'deep_link'
-        ? source
-        : 'unknown'
+    const questSource = questSourceFromParam(source)
+    const now = new Date()
     track('quest_viewed', {
       quest_id: quest.id,
       category: quest.category,
       is_sponsored: quest.is_sponsored,
       source: questSource,
+      new_this_week: isNewThisWeek(quest, now),
+      ends_sunday: endsThisSunday(quest, now),
     })
   }, [quest?.id, source])
 
+  useEffect(() => {
+    boostSeen.current = false
+  }, [quest?.id])
+
+  useEffect(() => {
+    if (!quest || !questHasBoost(quest.id) || boostSeen.current) return
+    boostSeen.current = true
+    const questEvent = boosts.events.find((e) => e.quest_id === quest.id)
+    trackXpBoostSeen(questEvent ? 'quest' : 'weekend')
+  }, [quest?.id, boosts, questHasBoost])
+
+  const startQuest = useCallback(() => {
+    if (!quest || !isQuestActive(quest, new Date())) return
+    setViewerIndex(null)
+    router.push(`/submit/${quest.id}`)
+  }, [quest, router])
+
+  const askLocation = useCallback(() => {
+    ensureLocationPermission().then((granted) => {
+      if (granted) readLocation()
+    })
+  }, [readLocation])
+
+  const heroHeight = Math.round(windowHeight * HERO_SHARE)
+  const footerPad = Math.max(insets.bottom, SPACE.s3)
+
   if (loading) {
     return (
-      <View style={styles.container}>
-        <Text style={styles.loading}>Loading…</Text>
+      <View style={styles.screen}>
+        <QuestHeroSkeleton height={heroHeight} topInset={insets.top} onBack={() => router.back()} />
+        <SkeletonFolder style={styles.skeleton} lines={3} />
       </View>
     )
   }
 
   if (!quest) {
     return (
-      <View style={[styles.container, styles.notFoundWrap, { paddingTop: insets.top + 24 }]}>
-        <Text style={styles.notFoundTitle}>Quest not found</Text>
-        <Text style={styles.notFoundBody}>
-          This quest may have been removed or is no longer available.
-        </Text>
-        <TouchableOpacity
-          style={styles.notFoundBtn}
+      <View style={[styles.screen, styles.missing, { paddingTop: insets.top + SPACE.s6 }]}>
+        <Heading>Quest not found</Heading>
+        <Body tone="soft">This quest isn’t available right now. It may have ended, or it hasn’t dropped yet.</Body>
+        <Pressable
           onPress={() => router.back()}
           accessibilityRole="button"
           accessibilityLabel="Go back"
+          style={({ pressed }) => [styles.missingBtn, pressed && styles.startPressed]}
         >
-          <Text style={styles.notFoundBtnText}>Go back</Text>
-        </TouchableOpacity>
+          <BodyStrong color={COLOR.white}>Go back</BodyStrong>
+        </Pressable>
       </View>
     )
   }
 
-  const categoryColor = CATEGORY_COLORS[quest.category] ?? COLORS.primary
-  const tag = getCategory(quest.category).label
-  const diff = getDifficulty(quest.xp_reward)
-  const coverUri = sizedImageUrl(getQuestCoverImage(quest), { width: 900, height: 560 })
-  const geofenceLabel = formatGeofenceLabel(
-    {
-      geofence_type: quest.geofence_type ?? 'circle',
-      lat: quest.lat,
-      lng: quest.lng,
-      radius_meters: quest.radius_meters,
-      city_id: quest.city_id ?? null,
-    },
-    'Victoria, BC',
-    quest.quest_geofences?.length
-  )
+  const category = getCategory(quest.category)
+  const boosted = questHasBoost(quest.id)
+  const now = new Date()
+
+  let zone: ZoneKind | 'hidden' = 'hidden'
+  let zoneText = ''
+  if (requiresLocation) {
+    if (permission === 'denied') {
+      zone = 'denied'
+      zoneText = 'Turn on location to check in'
+    } else if (permission === 'checking' || !coords) {
+      zone = 'checking'
+      zoneText = 'Finding you…'
+    } else if (insideGeofence) {
+      zone = 'inside'
+      zoneText = 'You’re in the zone'
+    } else {
+      zone = 'outside'
+      zoneText = outsideZoneCopy(quest, coords)
+    }
+  }
+
+  // BRAND.md 8b: outside the zone the primary button is disabled and the reason sits above it.
+  const outsideZone = zone === 'outside'
+  const live = isQuestActive(quest, now)
+  const windowNote = live
+    ? null
+    : quest.active_from && new Date(quest.active_from) > now
+      ? `Drops ${formatDropLabel(quest.active_from)}. It isn’t out yet.`
+      : 'This quest has ended.'
+  const disabled = outsideZone || !live
+  const disabledReason = !live ? windowNote : outsideZone ? zoneText : null
+  const endsSoon = live && endsThisSunday(quest, now)
+  const footerHeight = SPACE.s3 + 52 + footerPad + (disabledReason ? 26 : 0)
+  const contentBottom = Math.max(footerHeight, insets.bottom + TAB_BAR_CLEARANCE) + SPACE.s4
+  const hasSticker = !!quest.cutout_url
 
   return (
-    <View style={styles.container}>
-      <ScrollView showsVerticalScrollIndicator={false}>
-        <View style={styles.heroWrap}>
-          <Image source={{ uri: coverUri }} style={styles.heroImage} />
-          <View style={styles.heroOverlay} />
-          <TouchableOpacity
-            style={[styles.back, { top: insets.top + 12 }]}
-            onPress={() => router.back()}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-          >
-            <View style={styles.backPill}>
-              <Text style={styles.backText}>←</Text>
+    <View style={styles.screen}>
+      <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: contentBottom }}>
+        <QuestHero
+          quest={quest}
+          boosted={boosted}
+          height={heroHeight}
+          topInset={insets.top}
+          photos={photos}
+          weeklyCount={weeklyCount}
+          onBack={() => router.back()}
+          onOpenPhotos={() => setViewerIndex(0)}
+        />
+
+        <View style={[styles.body, { paddingTop: hasSticker ? 36 : SPACE.s5 }]}>
+          {quest.suggester_username || endsSoon || windowNote ? (
+            <View style={styles.notes}>
+              {quest.suggester_username ? <Small tone="soft">{`Quest by @${quest.suggester_username}`}</Small> : null}
+              {endsSoon ? (
+                <View style={styles.endsPill}>
+                  <Micro color={COLOR.white}>Ends Sunday</Micro>
+                </View>
+              ) : null}
+              {windowNote ? <Small>{windowNote}</Small> : null}
             </View>
-          </TouchableOpacity>
-          <View style={styles.heroMeta}>
-            <View style={styles.tagRow}>
-              <View style={styles.tag}>
-                <Text style={styles.tagText}>{tag}</Text>
-              </View>
-              <View style={[styles.diffBadge, { backgroundColor: `${diff.color}33` }]}>
-                <Text style={[styles.diffText, { color: diff.color }]}>{diff.label}</Text>
-              </View>
+          ) : null}
+
+          <QuestSteps steps={questSteps(quest, { boosted })} color={category.color} />
+
+          {/* Anywhere quests: step 1 already says it; a Where section would only repeat it. */}
+          {quest.geofence_type !== 'none' ? (
+            <QuestWhere quest={quest} coords={coords} zone={{ kind: zone, text: zoneText }} onAskLocation={askLocation} />
+          ) : null}
+
+          {quest.is_sponsored ? (
+            <View style={styles.sponsor}>
+              <Micro>{quest.sponsor_name ? `Sponsored by ${quest.sponsor_name}` : 'Sponsored'}</Micro>
+              {quest.sponsor_reward ? <BodyStrong>{quest.sponsor_reward}</BodyStrong> : null}
             </View>
-            <Text style={styles.heroTitle}>{quest.title}</Text>
-            {quest.is_sponsored && (
-              <View style={styles.sponsoredBadge}>
-                <Text style={styles.sponsoredText}>⭐ Sponsored by {quest.sponsor_name}</Text>
-              </View>
-            )}
-          </View>
-        </View>
+          ) : null}
 
-        <View style={styles.content}>
-          <View style={styles.xpRow}>
-            <View style={styles.xpBadge}>
-              <Text style={styles.xpText}>+{quest.xp_reward} XP</Text>
-            </View>
-            <Text style={styles.radiusText}>{geofenceLabel}</Text>
-          </View>
-
-          {(quest.geofence_type ?? 'circle') === 'multi' &&
-            (quest.quest_geofences?.length ?? 0) > 0 && (
-              <View style={styles.areasBox}>
-                <Text style={styles.sectionTitle}>Completion areas</Text>
-                {quest.quest_geofences!.map((area) => (
-                  <Text key={area.id} style={styles.areaRow}>
-                    {area.label}
-                    {area.shape === 'circle' && area.radius_meters
-                      ? ` (${area.radius_meters}\u00A0m radius)`
-                      : ''}
-                  </Text>
-                ))}
-              </View>
-            )}
-
-          <Text style={styles.description}>{quest.description}</Text>
-
-          {quest.sponsor_reward && (
-            <View style={styles.rewardBox}>
-              <Text style={styles.rewardLabel}>Your reward</Text>
-              <Text style={[styles.rewardValue, { color: categoryColor }]}>{quest.sponsor_reward}</Text>
-            </View>
-          )}
-
-          {quest.badges.length > 0 && (
-            <View style={styles.badgesSection}>
-              <Text style={styles.sectionTitle}>Badges linked to this quest</Text>
-              <View style={styles.badgeGrid}>
-                {quest.badges.map((badge) => (
-                  <View key={badge.id} style={styles.badgeCard}>
-                    <Text style={styles.badgeIcon}>{badge.icon}</Text>
-                    <Text style={styles.badgeName}>{badge.name}</Text>
-                    <Text style={styles.badgeDesc} numberOfLines={2}>{badge.description}</Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-          )}
-
-          <View style={styles.rules}>
-            <Text style={styles.rulesTitle}>How to complete</Text>
-            <Text style={styles.rulesText}>1. Go to the quest location</Text>
-            <Text style={styles.rulesText}>2. Tap "Start Quest" when you arrive</Text>
-            <Text style={styles.rulesText}>3. Take a photo as proof</Text>
-            <Text style={styles.rulesText}>4. Submit. XP lands instantly when you're in the zone.</Text>
-          </View>
+          <QuestPhotos
+            photos={photos}
+            loading={photosLoading}
+            onOpen={(index) => setViewerIndex(index)}
+            onStart={startQuest}
+          />
         </View>
       </ScrollView>
 
-      <View style={styles.footer}>
-        <TouchableOpacity
-          style={styles.ctaButton}
-          onPress={() => router.push(`/submit/${quest.id}`)}
-          activeOpacity={0.85}
+      <View style={[styles.footer, { paddingBottom: footerPad }]}>
+        {disabledReason ? (
+          <Small tone="soft" style={styles.reason} numberOfLines={1}>
+            {disabledReason}
+          </Small>
+        ) : null}
+        <Pressable
+          onPress={startQuest}
+          disabled={disabled}
           accessibilityRole="button"
           accessibilityLabel={`Start quest: ${quest.title}`}
-          accessibilityHint="Takes you to the photo submission screen"
+          accessibilityHint={disabledReason ?? 'Takes you to the photo submission screen'}
+          accessibilityState={{ disabled }}
+          style={({ pressed }) => [styles.start, disabled && styles.startOff, pressed && !disabled && styles.startPressed]}
         >
-          <Text style={styles.ctaText}>Start Quest</Text>
-        </TouchableOpacity>
+          <BodyStrong color={disabled ? COLOR.inkSoft : COLOR.white}>{live ? 'Start quest' : 'Not available'}</BodyStrong>
+          <Ionicons
+            name="camera-outline"
+            size={20}
+            color={disabled ? COLOR.inkSoft : COLOR.white}
+            accessibilityElementsHidden
+            importantForAccessibility="no"
+          />
+        </Pressable>
       </View>
+
+      <PhotoViewer
+        visible={viewerIndex != null && photos.length > 0}
+        photos={photos}
+        startIndex={viewerIndex ?? 0}
+        questTitle={quest.title}
+        onClose={() => setViewerIndex(null)}
+        onStart={startQuest}
+      />
     </View>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  loading: { color: COLORS.textMuted, textAlign: 'center', marginTop: 100 },
-  notFoundWrap: {
-    paddingHorizontal: SPACING.xl,
-    alignItems: 'center',
-  },
-  notFoundTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 22,
-    fontWeight: '800',
-    marginBottom: SPACING.sm,
-    textAlign: 'center',
-  },
-  notFoundBody: {
-    color: COLORS.textMuted,
-    fontSize: 15,
-    lineHeight: 22,
-    textAlign: 'center',
-    marginBottom: SPACING.xl,
-  },
-  notFoundBtn: {
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: SPACING.xl,
-    paddingVertical: SPACING.md,
-    borderRadius: RADIUS.lg,
-  },
-  notFoundBtnText: {
-    color: '#fff',
-    fontWeight: '700',
-    fontSize: 16,
-  },
-  heroWrap: { height: 280, position: 'relative' },
-  heroImage: { width: '100%', height: '100%' },
-  heroOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(13,27,62,0.55)',
-  },
-  back: { position: 'absolute', left: SPACING.lg, zIndex: 2 },
-  backPill: {
-    backgroundColor: 'rgba(255,255,255,0.92)',
+  screen: { flex: 1, backgroundColor: COLOR.paper },
+  missing: { paddingHorizontal: SPACE.s5, gap: SPACE.s3 },
+  missingBtn: {
+    alignSelf: 'flex-start',
+    marginTop: SPACE.s2,
+    minHeight: 48,
+    paddingHorizontal: SPACE.s5,
     borderRadius: RADIUS.pill,
-    width: 40,
-    height: 40,
+    backgroundColor: COLOR.ink,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  backText: { fontSize: 20, fontWeight: '700', color: COLORS.navy, lineHeight: 28 },
-  heroMeta: {
+  skeleton: { paddingHorizontal: SPACE.s4, paddingTop: SPACE.s5 },
+  body: { paddingHorizontal: SPACE.s4, gap: SECTION_GAP },
+  notes: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: SPACE.s2, marginBottom: -SPACE.s3 },
+  endsPill: {
+    backgroundColor: COLOR.ink,
+    borderRadius: RADIUS.pill,
+    paddingHorizontal: SPACE.s2,
+    paddingVertical: SPACE.s1,
+  },
+  sponsor: {
+    backgroundColor: withAlpha(SPONSORED.color, 0.18),
+    borderWidth: 1,
+    borderColor: SPONSORED.deep,
+    borderRadius: RADIUS.card,
+    padding: SPACE.s4,
+    gap: SPACE.s1,
+  },
+  footer: {
     position: 'absolute',
-    bottom: SPACING.lg,
-    left: SPACING.lg,
-    right: SPACING.lg,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: SPACE.s4,
+    paddingTop: SPACE.s3,
+    gap: SPACE.s2,
+    backgroundColor: COLOR.paper,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: COLOR.rule,
   },
-  tagRow: { flexDirection: 'row', gap: SPACING.sm, marginBottom: SPACING.sm },
-  tag: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
+  reason: { textAlign: 'center' },
+  start: {
+    minHeight: 52,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  tagText: { color: '#FFFFFF', fontSize: 10, fontWeight: '900', letterSpacing: 0.5 },
-  diffBadge: { borderRadius: RADIUS.pill, paddingHorizontal: 10, paddingVertical: 4 },
-  diffText: { fontSize: 10, fontWeight: '800' },
-  heroTitle: { color: '#FFFFFF', fontSize: 26, fontFamily: FONT_DISPLAY, lineHeight: 32 },
-  sponsoredBadge: {
-    alignSelf: 'flex-start',
-    marginTop: SPACING.sm,
-    backgroundColor: `${COLORS.highlight}CC`,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  sponsoredText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
-  content: { padding: SPACING.xl },
-  xpRow: {
+    backgroundColor: COLOR.ink,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: SPACING.lg,
+    justifyContent: 'center',
+    gap: SPACE.s2,
+    paddingHorizontal: SPACE.s5,
   },
-  xpBadge: {
-    backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-  },
-  xpText: { color: '#FFFFFF', fontWeight: '800', fontSize: 14 },
-  radiusText: { color: COLORS.textMuted, fontSize: 12, fontWeight: '600' },
-  areasBox: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.lg,
-    padding: SPACING.lg,
-    marginBottom: SPACING.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  areaRow: { color: COLORS.textMuted, fontSize: 13, lineHeight: 20, marginBottom: 4 },
-  description: { color: COLORS.textMuted, fontSize: 16, lineHeight: 25, marginBottom: SPACING.xl },
-  rewardBox: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.lg,
-    padding: SPACING.lg,
-    marginBottom: SPACING.xl,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  rewardLabel: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: '700',
-    marginBottom: 6,
-    letterSpacing: 0.5,
-  },
-  rewardValue: { fontSize: 18, fontWeight: '800' },
-  badgesSection: { marginBottom: SPACING.xl },
-  sectionTitle: { color: COLORS.navy, fontWeight: '800', fontSize: 15, marginBottom: SPACING.md },
-  badgeGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: SPACING.md },
-  badgeCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.lg,
-    padding: SPACING.md,
-    width: '47%',
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  badgeIcon: { fontSize: 28, marginBottom: 4 },
-  badgeName: { color: COLORS.navy, fontWeight: '800', fontSize: 13, marginBottom: 2 },
-  badgeDesc: { color: COLORS.textMuted, fontSize: 11, lineHeight: 16 },
-  rules: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.lg,
-    padding: SPACING.lg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  rulesTitle: { color: COLORS.navy, fontWeight: '800', marginBottom: SPACING.md, fontSize: 15 },
-  rulesText: { color: COLORS.textMuted, marginBottom: 10, lineHeight: 22 },
-  footer: {
-    padding: SPACING.lg,
-    paddingBottom: 36,
-    backgroundColor: 'rgba(232,243,255,0.96)',
-    borderTopWidth: 1,
-    borderTopColor: COLORS.border,
-  },
-  ctaButton: {
-    backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.lg,
-    padding: 18,
-    alignItems: 'center',
-  },
-  ctaText: { color: '#FFFFFF', fontWeight: '800', fontSize: 18 },
+  startOff: { backgroundColor: COLOR.disabledFill },
+  startPressed: { backgroundColor: COLOR.inkPressed, transform: [{ scale: 0.97 }] },
 })

@@ -21,6 +21,14 @@ export const COLOR = {
   secondaryFill: 'rgba(28,25,21,0.07)',
   disabledFill: 'rgba(28,25,21,0.12)',
   scrim: 'rgba(28,25,21,0.45)',
+  /** Warm white tints for chips, cards and rules on the ink This week screen. */
+  onInkFill: 'rgba(255,253,250,0.08)',
+  onInkCard: 'rgba(255,253,250,0.04)',
+  onInkRule: 'rgba(255,253,250,0.14)',
+  /** Sheet grabber bar on paper. */
+  grabber: 'rgba(28,25,21,0.16)',
+  /** Mockup override 2026-11-30: verified tick and live dot. README reserves green for Nature. */
+  verified: '#34B864',
 } as const
 
 export type CategoryKey = 'fitness' | 'food' | 'social' | 'community' | 'nature'
@@ -48,7 +56,22 @@ export const CATEGORY: Record<CategoryKey, CategoryToken> = {
 
 export const SPONSORED = { label: 'Sponsored', color: '#FF9A1F', deep: '#C77818', onColor: COLOR.ink } as const
 
+/** Podium metals (BRAND.md §6c). Gradients live in medal artwork only. */
+export const MEDAL = {
+  gold: { color: '#F6B93B', light: '#FFE9A8', dark: '#B97709' },
+  silver: { color: '#B9C6D3', light: '#EDF2F7', dark: '#8195A8' },
+  bronze: { color: '#C97B3D', light: '#F2B27C', dark: '#7C3F16' },
+} as const
+
 export const CATEGORY_KEYS = Object.keys(CATEGORY) as CategoryKey[]
+
+/** A `#RRGGBB` token plus an alpha 0..1, as 8-digit hex (map fills, tints). */
+export function withAlpha(hex: string, alpha: number): string {
+  const a = Math.round(Math.max(0, Math.min(1, alpha)) * 255)
+    .toString(16)
+    .padStart(2, '0')
+  return `${hex}${a}`
+}
 
 /** Look up a category safely; unknown values fall back to Fitness so nothing renders blank. */
 export function getCategory(key: string | null | undefined): CategoryToken {
@@ -80,6 +103,8 @@ export const TYPE = {
   name: { fontFamily: FONT.black, fontSize: 16, lineHeight: 22 },
   small: { fontFamily: FONT.semibold, fontSize: 13, lineHeight: 18 },
   micro: { fontFamily: FONT.bold, fontSize: 11, lineHeight: 14 },
+  /** The one big figure on a share card (the week's rank). Share artifacts only. */
+  numeral: { fontFamily: FONT.black, fontSize: 104, lineHeight: 104, letterSpacing: -5 },
 } as const satisfies Record<string, TextStyle>
 
 export type TypeRole = keyof typeof TYPE
