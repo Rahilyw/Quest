@@ -1,194 +1,221 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { FlatList, Pressable, RefreshControl, StyleSheet, View, type LayoutChangeEvent } from 'react-native'
 import { useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { endsThisSunday, isNewThisWeek } from '@quest/geofence'
-import { Folder } from '@/components/Folder'
-import { QuestRow } from '@/components/QuestRow'
-import { Sticker } from '@/components/Sticker'
-import { BodyStrong, Heading, Small, Title } from '@/components/ui/Text'
-import { track } from '@/lib/analytics'
-import { useAuth } from '@/hooks/useAuth'
+import { BrandText } from '@/components/BrandText'
+import { QuestCard, QUEST_CARD_HEIGHT } from '@/components/quests/QuestCard'
+import { QuestFilters } from '@/components/quests/QuestFilters'
+import { QuestsMapPreview } from '@/components/quests/QuestsMapPreview'
+import { BodyStrong, Small, Title } from '@/components/ui/Text'
+import { usePassiveLocation } from '@/hooks/usePassiveLocation'
 import { useQuests } from '@/hooks/useQuests'
-import { useUserCompletions } from '@/hooks/useUserCompletions'
-import { plural } from '@/lib/copy'
-import { getQuestCoverImage, TAB_BAR_CLEARANCE } from '@/lib/constants'
-import { sizedImageUrl } from '@/lib/sizedImageUrl'
-import { CATEGORY_KEYS, COLOR, RADIUS, SPACE, type CategoryKey } from '@/lib/theme'
+import { useWeeklyQuestCounts } from '@/hooks/useWeeklyQuestCounts'
+import { track } from '@/lib/analytics'
+import { CITY, TAB_BAR_CLEARANCE } from '@/lib/constants'
+import {
+  decorate,
+  effectiveSort,
+  emptyLine,
+  filterQuests,
+  sortQuests,
+  type ListQuest,
+  type SortMode,
+} from '@/lib/questList'
+import { COLOR, RADIUS, SPACE, type CategoryKey } from '@/lib/theme'
 
+const GAP = SPACE.s3
+
+/**
+ * Quests ("Your City!", Cutouts canvas Quests board): a map of every quest in view,
+ * search with Nearby / Popular / New, category chips, and one standard card per quest.
+ * Location is read only if already granted; the Nearby chip is the one place that asks.
+ */
 export default function QuestsScreen() {
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const { profile } = useAuth()
   const { quests, loading, error, refetch } = useQuests()
+  const { counts, refresh: refreshCounts } = useWeeklyQuestCounts()
+  const location = usePassiveLocation()
+
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState<SortMode>('nearby')
+  const [category, setCategory] = useState<CategoryKey | null>(null)
   const [refreshing, setRefreshing] = useState(false)
-  const onRefresh = async () => {
+  const [headerHeight, setHeaderHeight] = useState(0)
+
+  const filtered = query.trim().length > 0 || category !== null
+  const rows = useMemo(
+    () =>
+      sortQuests(
+        filterQuests(decorate(quests, location.coords, counts), { category, query }),
+        effectiveSort(sort, location.coords != null),
+      ),
+    [quests, location.coords, counts, category, query, sort],
+  )
+
+  const onRefresh = useCallback(async () => {
     setRefreshing(true)
     try {
-      await refetch()
+      await Promise.all([refetch(), refreshCounts(), location.refresh()])
     } finally {
       setRefreshing(false)
     }
-  }
-  const { excludedQuestIds } = useUserCompletions(profile?.id)
+  }, [refetch, refreshCounts, location.refresh])
 
-  const now = useMemo(() => new Date(), [quests])
-  const fresh = useMemo(() => quests.filter((quest) => isNewThisWeek(quest, now)), [quests, now])
-  const endingCount = useMemo(() => quests.filter((quest) => endsThisSunday(quest, now)).length, [quests, now])
   const seenDrop = useRef(false)
   useEffect(() => {
     if (loading || error || seenDrop.current) return
     seenDrop.current = true
-    track('weekly_drop_seen', { new_count: fresh.length, ending_count: endingCount, source: 'quests' })
-  }, [loading, error, fresh.length, endingCount])
-
-  const newest = useMemo(() => {
-    // The newest quest that has a sticker; none means no breakout.
-    return [...quests].filter((q) => q.cutout_url).sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null
-  }, [quests])
-
-  const byCategory = useMemo(() => {
-    return CATEGORY_KEYS.map((key) => {
-      const rows = quests.filter((quest) => quest.category === key)
-      const newestInFolder = [...rows].sort((a, b) => b.created_at.localeCompare(a.created_at))
-      return {
-        key,
-        count: rows.length,
-        unplayed: rows.filter((quest) => !excludedQuestIds.has(quest.id)).length,
-        photos: newestInFolder
-          .slice(0, 2)
-          .map((quest) => sizedImageUrl(getQuestCoverImage(quest), { width: 120, height: 90 })),
-        cutout: newestInFolder.find((quest) => quest.cutout_url) ?? null,
-      }
+    const now = new Date()
+    track('weekly_drop_seen', {
+      new_count: quests.filter((quest) => isNewThisWeek(quest, now)).length,
+      ending_count: quests.filter((quest) => endsThisSunday(quest, now)).length,
+      source: 'quests',
     })
-  }, [quests, excludedQuestIds])
+  }, [loading, error, quests])
+
+  const openQuest = useCallback((id: string) => router.push(`/quest/${id}?source=quests`), [router])
+  const clearFilters = () => {
+    setQuery('')
+    setCategory(null)
+  }
+
+  const header = (
+    <View style={styles.header} onLayout={(e: LayoutChangeEvent) => setHeaderHeight(e.nativeEvent.layout.height)}>
+      <BrandText size="header" color={COLOR.ink} style={styles.logo} accessibilityLabel="Quest" />
+      <View style={styles.titleRow}>
+        <Title style={styles.title}>Your City!</Title>
+        <View style={styles.cityChip}>
+          <View style={styles.cityDot} />
+          <Small maxFontSizeMultiplier={1.3}>{CITY.name}</Small>
+        </View>
+      </View>
+      <QuestsMapPreview
+        quests={rows}
+        filtered={filtered}
+        onOpenQuest={openQuest}
+        onOpenMap={() => router.push('/(tabs)/map')}
+      />
+      <QuestFilters
+        query={query}
+        onQuery={setQuery}
+        sort={sort}
+        onSort={setSort}
+        category={category}
+        onCategory={setCategory}
+        locationOff={location.coords == null}
+        onEnableLocation={location.request}
+      />
+    </View>
+  )
+
+  const empty = loading && quests.length === 0 ? (
+    <Small tone="soft" style={styles.note}>
+      Finding quests…
+    </Small>
+  ) : error && quests.length === 0 ? (
+    <View style={styles.empty}>
+      <Small tone="soft">Couldn’t load quests. Check your signal and try again.</Small>
+      <Pressable
+        onPress={onRefresh}
+        accessibilityRole="button"
+        accessibilityLabel="Try again"
+        style={({ pressed }) => [styles.inkButton, pressed && styles.inkPressed]}
+      >
+        <BodyStrong color={COLOR.white}>Try again</BodyStrong>
+      </Pressable>
+    </View>
+  ) : quests.length === 0 ? (
+    <View style={styles.empty}>
+      <Small tone="soft">Nothing in Victoria yet. The next drop is Monday.</Small>
+      <SuggestCard onPress={() => router.push('/suggest-quest')} />
+    </View>
+  ) : (
+    <View style={styles.empty}>
+      <Small tone="soft">{emptyLine(query)}</Small>
+      <Pressable
+        onPress={clearFilters}
+        accessibilityRole="button"
+        accessibilityLabel="Clear search and filters"
+        style={({ pressed }) => [styles.inkButton, pressed && styles.inkPressed]}
+      >
+        <BodyStrong color={COLOR.white}>Clear</BodyStrong>
+      </Pressable>
+    </View>
+  )
 
   return (
     <View style={styles.screen}>
-      <ScrollView
+      <FlatList<ListQuest>
+        data={rows}
+        keyExtractor={(row) => row.id}
+        renderItem={({ item }) => <QuestCard row={item} onOpen={() => openQuest(item.id)} />}
+        ItemSeparatorComponent={Separator}
+        getItemLayout={(_, index) => ({
+          length: QUEST_CARD_HEIGHT,
+          offset: headerHeight + (QUEST_CARD_HEIGHT + GAP) * index,
+          index,
+        })}
+        ListHeaderComponent={header}
+        ListEmptyComponent={empty}
+        ListFooterComponent={
+          rows.length > 0 ? <SuggestCard onPress={() => router.push('/suggest-quest')} /> : undefined
+        }
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={{
-          paddingTop: insets.top + SPACE.s5,
+          paddingTop: insets.top + SPACE.s2,
           paddingHorizontal: SPACE.s4,
           paddingBottom: insets.bottom + TAB_BAR_CLEARANCE,
         }}
-        showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.titleRow}>
-          <Title style={styles.title}>Quests</Title>
-          <Small tone="soft">{loading ? '…' : plural(quests.length, 'quest')}</Small>
-        </View>
-
-        {newest?.cutout_url ? (
-          <View style={styles.breakout} pointerEvents="none">
-            <Sticker uri={newest.cutout_url} size={150} tilt={-8} />
-          </View>
-        ) : null}
-
-        {loading && quests.length === 0 ? (
-          <Small tone="soft">Finding quests…</Small>
-        ) : error && quests.length === 0 ? (
-          <View style={styles.empty}>
-            <Small tone="soft">Couldn’t load quests. Check your signal and try again.</Small>
-            <Pressable
-              onPress={onRefresh}
-              accessibilityRole="button"
-              accessibilityLabel="Try again"
-              style={({ pressed }) => [styles.retry, pressed && styles.retryPressed]}
-            >
-              <BodyStrong color={COLOR.white}>Try again</BodyStrong>
-            </Pressable>
-          </View>
-        ) : quests.length === 0 ? (
-          <View style={styles.empty}>
-            <Small tone="soft">Nothing in Victoria yet. The next drop is Monday.</Small>
-            <Pressable
-              onPress={() => router.push('/suggest-quest')}
-              accessibilityRole="button"
-              accessibilityLabel="Suggest a quest"
-              style={({ pressed }) => [styles.suggest, pressed && styles.retryPressed]}
-            >
-              <BodyStrong>Suggest a quest</BodyStrong>
-              <Small tone="soft">If we publish it, the quest carries your name.</Small>
-            </Pressable>
-          </View>
-        ) : (
-          <View>
-            <View style={styles.sectionHead}>
-              <Heading>New this week</Heading>
-              <Small tone="soft">{fresh.length === 0 ? 'Monday' : String(fresh.length)}</Small>
-            </View>
-            {fresh.length === 0 ? (
-              <Small tone="soft" style={styles.dropEmpty}>
-                Nothing new this week. The next drop is Monday.
-              </Small>
-            ) : (
-              fresh.map((quest) => (
-                <QuestRow
-                  key={quest.id}
-                  quest={quest}
-                  onPress={() => router.push(`/quest/${quest.id}?source=quests`)}
-                />
-              ))
-            )}
-            <View style={styles.grid}>
-            {byCategory.map((folder, index) => (
-              <Folder
-                key={folder.key}
-                category={folder.key as CategoryKey}
-                count={folder.count}
-                unplayed={folder.unplayed}
-                photos={folder.photos}
-                cutoutUri={folder.cutout?.cutout_url}
-                cutoutTitle={folder.cutout?.title}
-                rotation={index % 2 === 0 ? 7 : -6}
-                onPress={() => router.push(`/category/${folder.key}`)}
-              />
-            ))}
-            </View>
-            <Pressable
-              onPress={() => router.push('/suggest-quest')}
-              accessibilityRole="button"
-              accessibilityLabel="Suggest a quest"
-              style={({ pressed }) => [styles.suggest, pressed && styles.retryPressed]}
-            >
-              <BodyStrong>Suggest a quest</BodyStrong>
-              <Small tone="soft">If we publish it, the quest carries your name.</Small>
-            </Pressable>
-          </View>
-        )}
-      </ScrollView>
+      />
     </View>
   )
 }
 
+function Separator() {
+  return <View style={styles.separator} />
+}
+
+function SuggestCard({ onPress }: { onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Suggest a quest"
+      style={({ pressed }) => [styles.suggest, pressed && styles.suggestPressed]}
+    >
+      <BodyStrong>Suggest a quest</BodyStrong>
+      <Small tone="soft">If we publish it, the quest carries your name.</Small>
+    </Pressable>
+  )
+}
+
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: COLOR.paper,
-  },
-  titleRow: {
+  screen: { flex: 1, backgroundColor: COLOR.paper },
+  header: { gap: SPACE.s3, paddingBottom: SPACE.s4 },
+  logo: { alignSelf: 'center' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: SPACE.s3 },
+  title: { flex: 1 },
+  cityChip: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    marginBottom: SPACE.s3,
-    gap: SPACE.s3,
+    alignItems: 'center',
+    gap: SPACE.s2,
+    minHeight: 32,
+    paddingHorizontal: SPACE.s3,
+    borderRadius: RADIUS.pill,
+    borderWidth: 1,
+    borderColor: COLOR.rule,
+    backgroundColor: COLOR.white,
   },
-  title: {
-    flex: 1,
-  },
-  breakout: {
-    alignItems: 'flex-end',
-    marginBottom: -SPACE.s7,
-    zIndex: 1,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    marginTop: SPACE.s2,
-  },
-  retry: {
+  cityDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLOR.verified },
+  separator: { height: GAP },
+  note: { paddingVertical: SPACE.s6, textAlign: 'center' },
+  empty: { alignItems: 'center', gap: SPACE.s3, paddingVertical: SPACE.s7 },
+  inkButton: {
     minHeight: 48,
     borderRadius: RADIUS.pill,
     backgroundColor: COLOR.ink,
@@ -196,23 +223,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  retryPressed: { backgroundColor: COLOR.inkPressed, transform: [{ scale: 0.97 }] },
-  empty: {
-    alignItems: 'center',
-    gap: SPACE.s3,
-    paddingVertical: SPACE.s8,
-  },
-  sectionHead: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    marginTop: SPACE.s4,
-    marginBottom: SPACE.s2,
-  },
-  dropEmpty: {
-    marginBottom: SPACE.s4,
-  },
+  inkPressed: { backgroundColor: COLOR.inkPressed, transform: [{ scale: 0.97 }] },
   suggest: {
+    alignSelf: 'stretch',
     marginTop: SPACE.s5,
     minHeight: 72,
     borderRadius: RADIUS.card,
@@ -221,4 +234,5 @@ const styles = StyleSheet.create({
     gap: SPACE.s1,
     justifyContent: 'center',
   },
+  suggestPressed: { transform: [{ scale: 0.97 }] },
 })
