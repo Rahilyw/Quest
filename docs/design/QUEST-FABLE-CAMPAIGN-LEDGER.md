@@ -157,7 +157,8 @@ while unapplied, and SQL only on the CI local stack.
 - Roles: Claude Code coordinates and runs the SQL-heavy cards through the feature pipeline in
   worktrees. Cursor builds the UI cards. Reviews run as a Workflow or a fresh chat.
 - Migration numbers reserved: 046 for Z forward fixes, 047 flash, 048 saved quests, 049 streak
-  freeze, 050 photo pre-screen, 051 chains, 052 leagues, 053 leaderboard scopes.
+  freeze, 050 photo pre-screen, 051 chains, 052 leagues, 053 leaderboard scopes. 054 feed captions
+  and reactions (city feed).
 - The hard-rules file is not updated yet. The coordinator points it at build 3 when Wave 1
   starts, because Z and M5 still run under the build-2 rules.
 - Next concrete action: Wave 0. Run Z and M5 under the build-2 doc, then open the build-2 PR.

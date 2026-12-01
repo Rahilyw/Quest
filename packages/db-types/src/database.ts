@@ -300,6 +300,49 @@ export type Database = {
           },
         ]
       }
+      completion_reactions: {
+        Row: {
+          completion_id: string
+          created_at: string
+          kind: string
+          user_id: string
+        }
+        Insert: {
+          completion_id: string
+          created_at?: string
+          kind: string
+          user_id: string
+        }
+        Update: {
+          completion_id?: string
+          created_at?: string
+          kind?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "completion_reactions_completion_id_fkey"
+            columns: ["completion_id"]
+            isOneToOne: false
+            referencedRelation: "completions"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "completion_reactions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "leaderboard"
+            referencedColumns: ["user_id"]
+          },
+          {
+            foreignKeyName: "completion_reactions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       completion_reports: {
         Row: {
           completion_id: string
@@ -354,6 +397,7 @@ export type Database = {
       }
       completions: {
         Row: {
+          caption: string | null
           completed_at: string
           created_at: string | null
           gps_accuracy: number | null
@@ -375,6 +419,7 @@ export type Database = {
           xp_reason: string | null
         }
         Insert: {
+          caption?: string | null
           completed_at: string
           created_at?: string | null
           gps_accuracy?: number | null
@@ -396,6 +441,7 @@ export type Database = {
           xp_reason?: string | null
         }
         Update: {
+          caption?: string | null
           completed_at?: string
           created_at?: string | null
           gps_accuracy?: number | null
