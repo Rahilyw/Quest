@@ -43,7 +43,10 @@ DROP POLICY IF EXISTS "Reactions visible on visible completions" ON completion_r
 CREATE POLICY "Reactions visible on visible completions"
   ON completion_reactions FOR SELECT
   TO authenticated
-  USING (can_view_completion(completion_id));
+  USING (
+    can_view_completion(completion_id)
+    AND NOT is_blocked_pair(auth.uid(), user_id)
+  );
 
 DROP POLICY IF EXISTS "Users react to visible completions" ON completion_reactions;
 CREATE POLICY "Users react to visible completions"

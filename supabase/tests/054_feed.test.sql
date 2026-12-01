@@ -1,6 +1,6 @@
 -- 054 feed: completion captions, column grant, reactions RLS and rate limit.
 BEGIN;
-SELECT plan(8);
+SELECT plan(9);
 
 -- Caption length is counted in code points and must be trimmed.
 DO $$
@@ -252,6 +252,47 @@ BEGIN
 END;
 $$;
 SELECT pass('121st reaction in an hour raises REACTION_RATE_LIMITED (check_violation)');
+
+-- A blocked reactor's reactions are hidden from the blocker; others stay visible.
+DO $$
+DECLARE
+  a uuid;
+  b uuid;
+  c uuid;
+  d uuid;
+  q uuid;
+  comp uuid;
+  n int;
+BEGIN
+  a := tests.make_user('bkvA');
+  b := tests.make_user('bkvB');
+  c := tests.make_user('bkvC');
+  d := tests.make_user('bkvD');
+  q := tests.make_quest_none();
+  comp := tests.insert_completion(a, q);
+
+  PERFORM tests.act_as(c);
+  INSERT INTO completion_reactions (completion_id, user_id, kind) VALUES (comp, c, 'fire');
+  PERFORM tests.clear_auth();
+  PERFORM tests.act_as(d);
+  INSERT INTO completion_reactions (completion_id, user_id, kind) VALUES (comp, d, 'clap');
+  PERFORM tests.clear_auth();
+
+  INSERT INTO blocked_users (blocker_id, blocked_id) VALUES (b, c);
+
+  PERFORM tests.act_as(b);
+  SELECT count(*)::int INTO n FROM completion_reactions WHERE completion_id = comp AND user_id = c;
+  IF n <> 0 THEN
+    RAISE EXCEPTION 'blocked reactor still visible (n=%)', n;
+  END IF;
+  SELECT count(*)::int INTO n FROM completion_reactions WHERE completion_id = comp AND user_id = d;
+  IF n <> 1 THEN
+    RAISE EXCEPTION 'unblocked reactor should stay visible (n=%)', n;
+  END IF;
+  PERFORM tests.clear_auth();
+END;
+$$;
+SELECT pass('blocker does not see the blocked user reactions; others stay visible');
 
 SELECT ok(
   NOT has_function_privilege('authenticated', 'enforce_reaction_rate_limit()', 'EXECUTE')
