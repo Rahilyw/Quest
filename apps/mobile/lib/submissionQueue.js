@@ -10,6 +10,8 @@
  * sets completed_at itself.
  */
 
+const { normalizeCaption } = require('./feed')
+
 const MAX_ITEMS = 3
 const TTL_MS = 72 * 60 * 60 * 1000
 const MINUTE = 60 * 1000
@@ -44,6 +46,7 @@ function makeItem(fields, now) {
     placeUri: fields.placeUri,
     selfieUri: fields.selfieUri || null,
     placeUploaded: !!fields.placeUploaded,
+    caption: normalizeCaption(fields.caption),
     queuedAt: now,
     attempts: 0,
     // The screen already failed once; give the network a moment before the first retry.
@@ -164,7 +167,12 @@ function parseStored(raw, userId) {
       Number.isFinite(item.queuedAt) &&
       Number.isFinite(item.nextAttemptAt),
   )
-  return retainUser(valid, userId).queue
+  // Items stored before captions existed have no caption key: they read as null.
+  const normalised = valid.map((item) => ({
+    ...item,
+    caption: typeof item.caption === 'string' ? normalizeCaption(item.caption) : null,
+  }))
+  return retainUser(normalised, userId).queue
 }
 
 const WAIT_BUCKETS = [0, 5, 15, 30, 60, 120, 360, 720, 1440, 2880]

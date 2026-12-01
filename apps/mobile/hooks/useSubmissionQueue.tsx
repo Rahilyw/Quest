@@ -47,6 +47,7 @@ export interface QueueCapture {
   placeUri: string
   selfieUri: string | null
   placeUploaded: boolean
+  caption?: string | null
 }
 
 interface SubmissionQueueValue {
@@ -122,6 +123,7 @@ export function SubmissionQueueProvider({ children }: { children: ReactNode }) {
           placeUri: item.placeUri,
           selfieUri: item.selfieUri,
           isSponsored: item.isSponsored,
+          caption: item.caption,
           uploadedPlacePath: item.placeUploaded
             ? placePhotoPath(owner, item.questId, item.attempt.attemptId)
             : null,

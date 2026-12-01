@@ -5,6 +5,7 @@ import {
   selfiePhotoPath,
   type CapturedAttempt,
 } from '@/lib/submissionAttempt'
+import { normalizeCaption } from '@/lib/feed'
 import { supabase } from '@/lib/supabase'
 import { readUriAsArrayBuffer } from '@/lib/uploadImage'
 
@@ -29,6 +30,8 @@ export interface SubmitCompletionInput {
    * earlier try uploaded it. Skips the upload; the path is deterministic.
    */
   uploadedPlacePath?: string | null
+  /** Optional caption; normalised again here before it is written. */
+  caption?: string | null
 }
 
 export interface VerifiedCompletion {
@@ -146,6 +149,7 @@ export async function submitCompletion(input: SubmitCompletionInput): Promise<Su
     lat: attempt.lat,
     lng: attempt.lng,
     gps_accuracy: attempt.accuracy,
+    caption: normalizeCaption(input.caption),
     // The server sets completed_at to now() regardless (F-003).
     completed_at: new Date().toISOString(),
   }

@@ -14,6 +14,8 @@ export interface QueuedProof {
   selfieUri: string | null
   /** True once the place photo is known to be on the server. */
   placeUploaded: boolean
+  /** Optional player caption, already normalised; null when none. */
+  caption: string | null
   /** Epoch ms. */
   queuedAt: number
   attempts: number
@@ -32,6 +34,7 @@ export interface EnqueueFields {
   placeUri: string
   selfieUri?: string | null
   placeUploaded?: boolean
+  caption?: string | null
 }
 
 export type FlushOutcome = 'sent' | 'drop' | 'retry'

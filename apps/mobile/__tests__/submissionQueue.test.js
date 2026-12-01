@@ -146,6 +146,29 @@ test('stored queues are parsed defensively and only for the signed-in player', (
   assert.deepStrictEqual(Q.parseStored(null, 'user-1'), [])
 })
 
+test('a caption survives enqueue and a JSON round-trip through parseStored', () => {
+  const { queue } = Q.enqueue([], fields('q1', 'a1', { caption: 'Felt unreal' }), T0)
+  assert.strictEqual(queue[0].caption, 'Felt unreal')
+  const restored = Q.parseStored(JSON.stringify(queue), 'user-1')
+  assert.strictEqual(restored[0].caption, 'Felt unreal')
+})
+
+test('a capture without a caption queues null, and an old stored item normalises to null', () => {
+  const { queue } = Q.enqueue([], fields('q1', 'a1'), T0)
+  assert.strictEqual(queue[0].caption, null)
+  const old = JSON.parse(JSON.stringify(queue))
+  delete old[0].caption
+  assert.strictEqual(Q.parseStored(JSON.stringify(old), 'user-1')[0].caption, null)
+})
+
+test('a stored caption is re-normalised: padded, blank or non-string values are cleaned', () => {
+  const { queue } = Q.enqueue([], fields('q1', 'a1'), T0)
+  const stored = (caption) => JSON.stringify([{ ...queue[0], caption }])
+  assert.strictEqual(Q.parseStored(stored('  hi   there '), 'user-1')[0].caption, 'hi there')
+  assert.strictEqual(Q.parseStored(stored('   '), 'user-1')[0].caption, null)
+  assert.strictEqual(Q.parseStored(stored(42), 'user-1')[0].caption, null)
+})
+
 test('signing in as someone else marks other players’ queue keys for purging', () => {
   const keys = [Q.storageKey('user-1'), Q.storageKey('user-2'), 'quest.onboarding', `${Q.STORAGE_PREFIX}user-3`]
   assert.deepStrictEqual(Q.staleQueueKeys(keys, 'user-1'), [Q.storageKey('user-2'), Q.storageKey('user-3')])

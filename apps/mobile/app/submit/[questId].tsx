@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ActivityIndicator, Alert, Linking, Pressable, StyleSheet, View } from 'react-native'
+import {
+  ActivityIndicator,
+  Alert,
+  KeyboardAvoidingView,
+  Linking,
+  Platform,
+  Pressable,
+  StyleSheet,
+  TextInput,
+  View,
+} from 'react-native'
 import { CameraView, useCameraPermissions } from 'expo-camera'
 import { Ionicons } from '@expo/vector-icons'
 import { useLocalSearchParams, useRouter } from 'expo-router'
@@ -7,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import CompletionCelebration, { type CelebrationVariant } from '@/components/CompletionCelebration'
 import { Pillow, PILLOW_SIZES } from '@/components/Pillow'
 import { ShareStoryModal } from '@/components/ShareStoryModal'
-import { Body, Small, Title } from '@/components/ui/Text'
+import { Body, Micro, Small, Title } from '@/components/ui/Text'
 import { endsThisSunday, isNewThisWeek, isQuestActive } from '@quest/geofence'
 import { useAuth } from '@/hooks/useAuth'
 import { useGeofenceCheck } from '@/hooks/useGeofenceCheck'
@@ -19,12 +29,13 @@ import { resolveBadgeSpec } from '@/lib/badgeFromDb'
 import type { BadgeSpec } from '@/lib/badgeCatalog'
 import type { Badge } from '@/lib/types'
 import { paramAsString } from '@/lib/routeParams'
+import { CAPTION_MAX, captionCounter, normalizeCaption } from '@/lib/feed'
 import { captureAttempt, type CapturedAttempt } from '@/lib/submissionAttempt'
 import { removeProofQuietly, submitCompletion } from '@/lib/submitCompletion'
 import { resolveXpAwarded, xpMultiplier } from '@/lib/xpCopy'
 import { useSubmissionQueue } from '@/hooks/useSubmissionQueue'
 import { supabase } from '@/lib/supabase'
-import { COLOR, FONT, RADIUS, SPACE } from '@/lib/theme'
+import { COLOR, FONT, RADIUS, SPACE, TYPE } from '@/lib/theme'
 import { outsideZoneCopy } from '@/lib/zoneStatus'
 import { ZoneMap } from '@/components/ZoneMap'
 
@@ -45,7 +56,8 @@ interface CelebrationState {
 }
 
 // 'queued': no signal, so the capture was saved to send later (plan Phase 3).
-type Step = 'place' | 'selfie' | 'upload' | 'failed' | 'queued'
+// 'review': both shots are taken; the player may add a caption, then posts.
+type Step = 'place' | 'selfie' | 'review' | 'upload' | 'failed' | 'queued'
 
 export default function Submit() {
   const params = useLocalSearchParams<{ questId: string | string[] }>()
@@ -89,6 +101,7 @@ export default function Submit() {
   const [alreadyCompleted, setAlreadyCompleted] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [failMessage, setFailMessage] = useState<string | null>(null)
+  const [captionText, setCaptionText] = useState('')
 
   const userId = profile?.id ?? session?.user?.id
   const submissionCoords = getSubmissionCoords(quest?.lat, quest?.lng)
@@ -147,7 +160,7 @@ export default function Submit() {
     } catch {
       // The place photo is the proof. A failed selfie does not block it.
     }
-    if (!skipRef.current) setStep('upload')
+    if (!skipRef.current) setStep('review')
   }, [])
 
   useEffect(() => {
@@ -199,7 +212,7 @@ export default function Submit() {
     skipRef.current = true
     setCountdown(null)
     setSelfiePhoto(null)
-    setStep('upload')
+    setStep('review')
   }
 
   const handleSubmit = useCallback(async () => {
@@ -236,6 +249,7 @@ export default function Submit() {
 
     try {
       insertRejected.current = false
+      const caption = normalizeCaption(captionText)
       const result = await submitCompletion({
         userId,
         questId,
@@ -243,6 +257,7 @@ export default function Submit() {
         placeUri: placePhoto,
         selfieUri: selfiePhoto,
         isSponsored: quest.is_sponsored,
+        caption,
         uploadedPlacePath: uploadedPlacePath.current,
       })
       uploadedPlacePath.current = result.uploadedPlacePath
@@ -263,6 +278,7 @@ export default function Submit() {
             placeUri: placePhoto,
             selfieUri: selfiePhoto,
             placeUploaded: !!result.uploadedPlacePath,
+            caption,
           })
           if (accepted) {
             setStep('queued')
@@ -385,6 +401,7 @@ export default function Submit() {
     capturedInZone,
     refreshProfile,
     enqueueCapture,
+    captionText,
   ])
 
   useEffect(() => {
@@ -448,6 +465,7 @@ export default function Submit() {
     setCaptured(null)
     setPlacePhoto(null)
     setSelfiePhoto(null)
+    setCaptionText('')
     setCountdown(null)
     setFacing('back')
     setStep('place')
@@ -613,6 +631,43 @@ export default function Submit() {
             </Body>
           </Pressable>
         </View>
+      ) : step === 'review' && !submitting ? (
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={styles.message}
+        >
+          <Body color={COLOR.white} style={styles.messageText}>Ready to post?</Body>
+          <View style={styles.captionWrap}>
+            <TextInput
+              value={captionText}
+              onChangeText={setCaptionText}
+              placeholder="Add a caption (optional)…"
+              placeholderTextColor={COLOR.inkSoft}
+              maxLength={CAPTION_MAX}
+              returnKeyType="done"
+              blurOnSubmit
+              maxFontSizeMultiplier={1.3}
+              accessibilityLabel="Caption"
+              style={styles.captionInput}
+            />
+            {captionCounter(captionText) ? (
+              <Micro tone="soft" style={styles.captionCounter}>
+                {captionCounter(captionText)}
+              </Micro>
+            ) : null}
+          </View>
+          <Pressable
+            onPress={() => {
+              uploadStarted.current = false
+              setStep('upload')
+            }}
+            style={styles.whiteBtn}
+            accessibilityRole="button"
+            accessibilityLabel="Submit"
+          >
+            <Body style={styles.btnLabel}>Submit</Body>
+          </Pressable>
+        </KeyboardAvoidingView>
       ) : step === 'upload' || submitting ? (
         <View style={styles.message}>
           <ActivityIndicator color={COLOR.white} />
@@ -839,5 +894,20 @@ const styles = StyleSheet.create({
   },
   btnLabel: {
     fontFamily: FONT.black,
+  },
+  captionWrap: {
+    alignSelf: 'stretch',
+    gap: SPACE.s1,
+  },
+  captionInput: {
+    minHeight: 48,
+    paddingHorizontal: SPACE.s4,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLOR.white,
+    ...TYPE.body,
+    color: COLOR.ink,
+  },
+  captionCounter: {
+    textAlign: 'right',
   },
 })
