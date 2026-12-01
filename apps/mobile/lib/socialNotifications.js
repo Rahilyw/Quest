@@ -39,6 +39,7 @@ const RATE_LIMIT_MESSAGES = {
   COMMENT_RATE_LIMITED: "You're commenting a lot right now. Take a breather and try again in a few minutes.",
   LIKE_RATE_LIMITED: "You've liked a lot of posts this hour. Try again a little later.",
   FOLLOW_RATE_LIMITED: "You've followed a lot of people recently. Try again later.",
+  REACTION_RATE_LIMITED: "You've reacted to a lot of posts this hour. Try again a little later.",
 }
 
 /** Maps a 029 rate-limit HINT to copy; null for anything else. */

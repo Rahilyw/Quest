@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { reactionState } from '@/lib/feed'
+import type { ReactionState } from '@/lib/feed'
 
 export type FeedMode = 'city' | 'following'
 
@@ -7,6 +9,8 @@ export interface FeedPost {
   id: string
   user_id: string
   photo_url: string
+  selfie_url: string | null
+  caption: string | null
   completed_at: string
   user: {
     username: string
@@ -20,21 +24,25 @@ export interface FeedPost {
     category: string
     cutout_url: string | null
     action_phrase: string | null
+    cover_image_url: string | null
   }
   viewerReported: boolean
   like_count: number
   comment_count: number
   viewer_liked: boolean
+  reactions: ReactionState
 }
 
 const POST_SELECT =
-  'id, user_id, quest_id, photo_url, completed_at, profile:profiles!completions_user_id_fkey(username, level, avatar_url), quest:quests(title, xp_reward, category, cutout_url, action_phrase), likes:completion_likes(count), comments:completion_comments(count)'
+  'id, user_id, quest_id, photo_url, selfie_url, caption, completed_at, profile:profiles!completions_user_id_fkey(username, level, avatar_url), quest:quests(title, xp_reward, category, cutout_url, action_phrase, cover_image_url), likes:completion_likes(count), comments:completion_comments(count), reactions:completion_reactions(kind)'
 
 type Row = {
   id: string
   user_id: string
   quest_id: string
   photo_url: string
+  selfie_url: string | null
+  caption: string | null
   completed_at: string
   profile: { username: string; level: number; avatar_url: string | null } | null
   quest: {
@@ -43,9 +51,11 @@ type Row = {
     category: string
     cutout_url: string | null
     action_phrase: string | null
+    cover_image_url: string | null
   } | null
   likes: { count: number }[]
   comments: { count: number }[]
+  reactions: { kind: string }[] | null
 }
 
 async function fetchViewerLikes(viewerId: string | undefined, postIds: string[]) {
@@ -56,6 +66,20 @@ async function fetchViewerLikes(viewerId: string | undefined, postIds: string[])
     .eq('user_id', viewerId)
     .in('completion_id', postIds)
   return new Set((data ?? []).map((r) => r.completion_id))
+}
+
+async function fetchViewerReactions(viewerId: string | undefined, postIds: string[]) {
+  const byPost = new Map<string, string[]>()
+  if (!viewerId || postIds.length === 0) return byPost
+  const { data } = await supabase
+    .from('completion_reactions')
+    .select('completion_id, kind')
+    .eq('user_id', viewerId)
+    .in('completion_id', postIds)
+  for (const r of data ?? []) {
+    byPost.set(r.completion_id, [...(byPost.get(r.completion_id) ?? []), r.kind])
+  }
+  return byPost
 }
 
 export function useActivityFeed(
@@ -95,10 +119,11 @@ export function useActivityFeed(
 
       const { data } = await query
       const rows = (data ?? []) as unknown as Row[]
-      const viewerLiked = await fetchViewerLikes(
-        viewerId,
-        rows.map((r) => r.id)
-      )
+      const ids = rows.map((r) => r.id)
+      const [viewerLiked, viewerReactions] = await Promise.all([
+        fetchViewerLikes(viewerId, ids),
+        fetchViewerReactions(viewerId, ids),
+      ])
 
       const mapped = rows
         .filter((row) => row.profile && row.quest)
@@ -108,6 +133,8 @@ export function useActivityFeed(
           user_id: row.user_id,
           questId: row.quest_id,
           photo_url: row.photo_url,
+          selfie_url: row.selfie_url,
+          caption: row.caption,
           completed_at: row.completed_at,
           user: row.profile!,
           quest: row.quest!,
@@ -115,6 +142,12 @@ export function useActivityFeed(
           like_count: row.likes?.[0]?.count ?? 0,
           comment_count: row.comments?.[0]?.count ?? 0,
           viewer_liked: viewerLiked.has(row.id),
+          reactions: reactionState({
+            like_count: row.likes?.[0]?.count ?? 0,
+            reactions: row.reactions ?? [],
+            viewer_liked: viewerLiked.has(row.id),
+            viewer_reactions: viewerReactions.get(row.id) ?? [],
+          }),
         }))
 
       return { posts: mapped, hasMore: rows.length === limit }
