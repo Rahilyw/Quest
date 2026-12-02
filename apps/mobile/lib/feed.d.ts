@@ -18,7 +18,6 @@ export type StoryRow = {
   completed_at: string
   user_id: string
   photo_url: string
-  selfie_url: string | null
   profile: { username: string; avatar_url: string | null } | null
   quest: { title: string; category: string; cutout_url: string | null; cover_image_url: string | null } | null
 }
@@ -36,6 +35,12 @@ export type StoryGroup = {
 
 export const REACTIONS: Array<{ kind: ReactionKind; label: string; icon: string }>
 export const CAPTION_MAX: number
+/** Feed select (054): no selfie_url, selfies are owner only. */
+export const POST_SELECT: string
+/** Feed select for a database without 054: no caption, no reactions. */
+export const POST_SELECT_PRE_054: string
+/** Stories select: no selfie_url. */
+export const STORIES_SELECT: string
 
 export function normalizeCaption(raw: string | null | undefined): string | null
 export function captionLength(s: string): number
@@ -54,4 +59,9 @@ export function applyReaction(state: ReactionState, kind: ReactionKind, on: bool
 export function topReactions(state: ReactionState, n?: number): Array<{ kind: ReactionKind; count: number }>
 export function reactionLabel(kind: ReactionKind, count: number, mine: boolean): string
 export function groupStories(rows: StoryRow[], now: Date): StoryGroup[]
+export function attachOwnSelfies<T extends { id: string; user_id: string; selfie_url: string | null }>(
+  posts: T[],
+  viewerId: string | null | undefined,
+  ownRows: Array<{ id: string; selfie_url: string | null }> | null | undefined,
+): T[]
 export function defaultFeedMode(followingCount: number): 'following' | 'city'

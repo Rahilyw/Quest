@@ -24,6 +24,7 @@ import { useReactions } from '@/hooks/useReactions'
 import { track } from '@/lib/analytics'
 import { bubbleCopy, type ReactionKind } from '@/lib/feed'
 import { reportErrorMessage, type ReportReason } from '@/lib/moderation'
+import { ownSelfiePath } from '@/lib/ownSelfiePath'
 import { formatRelativeTime } from '@/lib/relativeTime'
 import { sizedImageUrl } from '@/lib/sizedImageUrl'
 import { supabase } from '@/lib/supabase'
@@ -226,7 +227,7 @@ export function PostBubble({
       <View style={styles.photoWrap} onLayout={onPhotoLayout}>
         <InstantPhoto
           photoUrl={post.photo_url}
-          selfiePath={post.selfie_url}
+          selfiePath={ownSelfiePath(isOwnPost, post.selfie_url)}
           width={photoWidth}
           label={`${post.user.username}’s proof photo, ${post.quest.title}`}
           onPress={() => setViewerOpen(true)}

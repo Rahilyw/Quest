@@ -19,6 +19,10 @@ const {
   reactionLabel,
   groupStories,
   defaultFeedMode,
+  POST_SELECT,
+  POST_SELECT_PRE_054,
+  STORIES_SELECT,
+  attachOwnSelfies,
 } = require(path.join(__dirname, '../lib/feed.js'))
 
 let passed = 0
@@ -142,6 +146,54 @@ check('stories drop invalid dates', () => {
   )
   deepStrictEqual(g.map((x) => [x.questId, x.count]), [['C', 1]])
   deepStrictEqual(g[0].photos.map((p) => p.id), ['3'])
+})
+
+check('selfies stay owner only: no feed or story select reads selfie_url (DZ-1)', () => {
+  for (const sel of [POST_SELECT, POST_SELECT_PRE_054, STORIES_SELECT]) {
+    strictEqual(typeof sel, 'string')
+    ok(!sel.includes('selfie_url'), sel)
+  }
+})
+
+check('a story never carries a selfie path, even if a row has one', () => {
+  const now = new Date('2026-12-01T20:00:00Z')
+  const g = groupStories(
+    [
+      {
+        id: '1', quest_id: 'A', completed_at: '2026-12-01T19:00:00Z', user_id: 'u1', photo_url: 'p1',
+        selfie_url: 'u1/A-x.jpg',
+        profile: { username: 'n1', avatar_url: null },
+        quest: { title: 'TA', category: 'food', cutout_url: null, cover_image_url: null },
+      },
+    ],
+    now,
+  )
+  strictEqual(g[0].photos[0].selfie_url, null)
+})
+
+check('own selfies attach to the viewer\'s own posts only', () => {
+  const posts = [
+    { id: 'a', user_id: 'me', selfie_url: null },
+    { id: 'b', user_id: 'them', selfie_url: null },
+    { id: 'c', user_id: 'me', selfie_url: null },
+  ]
+  const out = attachOwnSelfies(posts, 'me', [
+    { id: 'a', selfie_url: 'me/q-1.jpg' },
+    { id: 'b', selfie_url: 'them/q-2.jpg' },
+  ])
+  deepStrictEqual(out.map((p) => p.selfie_url), ['me/q-1.jpg', null, null])
+  deepStrictEqual(attachOwnSelfies(posts, undefined, [{ id: 'a', selfie_url: 'x' }]).map((p) => p.selfie_url), [null, null, null])
+  deepStrictEqual(attachOwnSelfies(posts, 'me', null).map((p) => p.selfie_url), [null, null, null])
+})
+
+check('pre-054 feed select drops captions and reactions, keeps the rest', () => {
+  ok(POST_SELECT.includes('caption'))
+  ok(POST_SELECT.includes('completion_reactions'))
+  ok(!POST_SELECT_PRE_054.includes('caption'))
+  ok(!POST_SELECT_PRE_054.includes('completion_reactions'))
+  for (const part of ['id', 'user_id', 'quest_id', 'photo_url', 'completed_at', 'completion_likes(count)', 'completion_comments(count)', 'action_phrase']) {
+    ok(POST_SELECT_PRE_054.includes(part), part)
+  }
 })
 
 check('default tab', () => {

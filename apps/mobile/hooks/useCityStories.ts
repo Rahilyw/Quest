@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
-import { groupStories } from '@/lib/feed'
+import { groupStories, STORIES_SELECT } from '@/lib/feed'
 import type { StoryGroup, StoryRow } from '@/lib/feed'
 
-export const STORIES_SELECT =
-  'id, user_id, quest_id, photo_url, selfie_url, completed_at, profile:profiles!completions_user_id_fkey(username, avatar_url), quest:quests(title, category, cutout_url, cover_image_url)'
+// STORIES_SELECT has no selfie_url (selfies are owner only, DZ-1) and no 054
+// columns, so it reads the same on a database without 054.
 
 export function useCityStories(viewerId: string | undefined, blockedIds: Set<string>) {
   const [stories, setStories] = useState<StoryGroup[]>([])

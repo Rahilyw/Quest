@@ -17,6 +17,20 @@ const REACTIONS = [
 ]
 const KINDS = REACTIONS.map((r) => r.kind)
 
+/*
+ * Feed and story selects. None reads selfie_url: selfies are owner only
+ * (DZ-1 / C-1), so the feed loads the viewer's own selfie paths separately
+ * (attachOwnSelfies). POST_SELECT_PRE_054 is the fallback for a database
+ * without migration 054 (no caption column, no completion_reactions table).
+ */
+const POST_BASE_FIELDS = 'id, user_id, quest_id, photo_url, completed_at'
+const POST_EMBEDS =
+  'profile:profiles!completions_user_id_fkey(username, level, avatar_url), quest:quests(title, xp_reward, category, cutout_url, action_phrase, cover_image_url), likes:completion_likes(count), comments:completion_comments(count)'
+const POST_SELECT = `${POST_BASE_FIELDS}, caption, ${POST_EMBEDS}, reactions:completion_reactions(kind)`
+const POST_SELECT_PRE_054 = `${POST_BASE_FIELDS}, ${POST_EMBEDS}`
+const STORIES_SELECT =
+  'id, user_id, quest_id, photo_url, completed_at, profile:profiles!completions_user_id_fkey(username, avatar_url), quest:quests(title, category, cutout_url, cover_image_url)'
+
 function captionLength(s) {
   return [...s].length
 }
@@ -107,7 +121,8 @@ function groupStories(rows, now) {
       username: r.profile.username,
       avatar_url: r.profile.avatar_url,
       photo_url: r.photo_url,
-      selfie_url: r.selfie_url,
+      // Owner-only selfies never ride along with stories (DZ-1).
+      selfie_url: null,
       completed_at: r.completed_at,
       like_count: 0,
     })
@@ -122,6 +137,18 @@ function groupStories(rows, now) {
   return groups.sort((a, b) => b.count - a.count || new Date(b.latestAt) - new Date(a.latestAt))
 }
 
+/**
+ * Give the viewer's own posts their selfie path from `ownRows` (rows the viewer
+ * read with `.eq('user_id', viewerId)`). Everyone else's posts get null.
+ */
+function attachOwnSelfies(posts, viewerId, ownRows) {
+  const byId = new Map((ownRows || []).map((r) => [r.id, r.selfie_url]))
+  return posts.map((p) => ({
+    ...p,
+    selfie_url: viewerId != null && p.user_id === viewerId ? byId.get(p.id) || null : null,
+  }))
+}
+
 function defaultFeedMode(followingCount) {
   return followingCount > 0 ? 'following' : 'city'
 }
@@ -129,6 +156,9 @@ function defaultFeedMode(followingCount) {
 module.exports = {
   REACTIONS,
   CAPTION_MAX,
+  POST_SELECT,
+  POST_SELECT_PRE_054,
+  STORIES_SELECT,
   normalizeCaption,
   captionLength,
   captionCounter,
@@ -138,5 +168,6 @@ module.exports = {
   topReactions,
   reactionLabel,
   groupStories,
+  attachOwnSelfies,
   defaultFeedMode,
 }
