@@ -16,3 +16,6 @@ supabase/.temp/
 
 # Agent pipeline scratch (planner/coder/tester write here)
 .pipeline/
+
+# Superdesign scratch
+.superdesign/tmp/

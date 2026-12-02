@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
+import { attachOwnSelfies, POST_SELECT, POST_SELECT_PRE_054, reactionState } from '@/lib/feed'
+import type { ReactionState } from '@/lib/feed'
 
 export type FeedMode = 'city' | 'following'
 
@@ -7,34 +9,63 @@ export interface FeedPost {
   id: string
   user_id: string
   photo_url: string
+  /** Only ever set on the viewer's own posts (DZ-1); null for everyone else. */
+  selfie_url: string | null
+  caption: string | null
   completed_at: string
   user: {
     username: string
     level: number
     avatar_url: string | null
   }
+  questId: string
   quest: {
     title: string
     xp_reward: number
+    category: string
+    cutout_url: string | null
+    action_phrase: string | null
+    cover_image_url: string | null
   }
   viewerReported: boolean
-  like_count: number
   comment_count: number
-  viewer_liked: boolean
+  reactions: ReactionState
 }
-
-const POST_SELECT =
-  'id, user_id, photo_url, completed_at, profile:profiles(username, level, avatar_url), quest:quests(title, xp_reward), likes:completion_likes(count), comments:completion_comments(count)'
 
 type Row = {
   id: string
   user_id: string
+  quest_id: string
   photo_url: string
+  /** Missing on a database without 054. */
+  caption?: string | null
   completed_at: string
   profile: { username: string; level: number; avatar_url: string | null } | null
-  quest: { title: string; xp_reward: number } | null
+  quest: {
+    title: string
+    xp_reward: number
+    category: string
+    cutout_url: string | null
+    action_phrase: string | null
+    cover_image_url: string | null
+  } | null
   likes: { count: number }[]
   comments: { count: number }[]
+  /** Missing on a database without 054. */
+  reactions?: { kind: string }[] | null
+}
+
+/** Selfie paths for the viewer's own posts only; nobody else's are ever read. */
+async function fetchOwnSelfies(viewerId: string | undefined, posts: { id: string; user_id: string }[]) {
+  if (!viewerId) return []
+  const ownIds = posts.filter((p) => p.user_id === viewerId).map((p) => p.id)
+  if (ownIds.length === 0) return []
+  const { data } = await supabase
+    .from('completions')
+    .select('id, selfie_url')
+    .eq('user_id', viewerId)
+    .in('id', ownIds)
+  return (data ?? []) as { id: string; selfie_url: string | null }[]
 }
 
 async function fetchViewerLikes(viewerId: string | undefined, postIds: string[]) {
@@ -45,6 +76,20 @@ async function fetchViewerLikes(viewerId: string | undefined, postIds: string[])
     .eq('user_id', viewerId)
     .in('completion_id', postIds)
   return new Set((data ?? []).map((r) => r.completion_id))
+}
+
+async function fetchViewerReactions(viewerId: string | undefined, postIds: string[]) {
+  const byPost = new Map<string, string[]>()
+  if (!viewerId || postIds.length === 0) return byPost
+  const { data } = await supabase
+    .from('completion_reactions')
+    .select('completion_id, kind')
+    .eq('user_id', viewerId)
+    .in('completion_id', postIds)
+  for (const r of data ?? []) {
+    byPost.set(r.completion_id, [...(byPost.get(r.completion_id) ?? []), r.kind])
+  }
+  return byPost
 }
 
 export function useActivityFeed(
@@ -58,6 +103,8 @@ export function useActivityFeed(
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const reportedIdsRef = useRef<Set<string>>(new Set())
+  /** Bumped on every refetch so a slower, older request (another mode) can't overwrite a newer one. */
+  const requestRef = useRef(0)
 
   const fetchPage = useCallback(
     async (cursor: string | null): Promise<{ posts: FeedPost[]; hasMore: boolean }> => {
@@ -72,22 +119,29 @@ export function useActivityFeed(
         if (followingIds.length === 0) return { posts: [], hasMore: false }
       }
 
-      let query = supabase
-        .from('completions')
-        .select(POST_SELECT)
-        .eq('status', 'approved')
-        .eq('hidden_pending_review', false)
-        .order('completed_at', { ascending: false })
-        .limit(limit)
-      if (cursor) query = query.lt('completed_at', cursor)
-      if (followingIds) query = query.in('user_id', followingIds)
+      const pageQuery = (select: string) => {
+        let query = supabase
+          .from('completions')
+          .select(select)
+          .eq('status', 'approved')
+          .eq('hidden_pending_review', false)
+          .order('completed_at', { ascending: false })
+          .limit(limit)
+        if (cursor) query = query.lt('completed_at', cursor)
+        if (followingIds) query = query.in('user_id', followingIds)
+        return query
+      }
 
-      const { data } = await query
+      let { data, error } = await pageQuery(POST_SELECT)
+      // A database without 054 has no caption column or reactions table: read
+      // the page without them so the feed still shows (hearts only).
+      if (error) ({ data, error } = await pageQuery(POST_SELECT_PRE_054))
       const rows = (data ?? []) as unknown as Row[]
-      const viewerLiked = await fetchViewerLikes(
-        viewerId,
-        rows.map((r) => r.id)
-      )
+      const ids = rows.map((r) => r.id)
+      const [viewerLiked, viewerReactions] = await Promise.all([
+        fetchViewerLikes(viewerId, ids),
+        fetchViewerReactions(viewerId, ids),
+      ])
 
       const mapped = rows
         .filter((row) => row.profile && row.quest)
@@ -95,22 +149,31 @@ export function useActivityFeed(
         .map((row) => ({
           id: row.id,
           user_id: row.user_id,
+          questId: row.quest_id,
           photo_url: row.photo_url,
+          selfie_url: null,
+          caption: row.caption ?? null,
           completed_at: row.completed_at,
           user: row.profile!,
           quest: row.quest!,
           viewerReported: reportedIdsRef.current.has(row.id),
-          like_count: row.likes?.[0]?.count ?? 0,
           comment_count: row.comments?.[0]?.count ?? 0,
-          viewer_liked: viewerLiked.has(row.id),
+          reactions: reactionState({
+            like_count: row.likes?.[0]?.count ?? 0,
+            reactions: row.reactions ?? [],
+            viewer_liked: viewerLiked.has(row.id),
+            viewer_reactions: viewerReactions.get(row.id) ?? [],
+          }),
         }))
 
-      return { posts: mapped, hasMore: rows.length === limit }
+      const withSelfies = attachOwnSelfies(mapped, viewerId, await fetchOwnSelfies(viewerId, mapped))
+      return { posts: withSelfies, hasMore: rows.length === limit }
     },
     [viewerId, blockedIds, mode, limit]
   )
 
   const refetch = useCallback(async () => {
+    const request = ++requestRef.current
     setLoading(true)
 
     if (viewerId) {
@@ -122,6 +185,7 @@ export function useActivityFeed(
     }
 
     const page = await fetchPage(null)
+    if (request !== requestRef.current) return
     setPosts(page.posts)
     setHasMore(page.hasMore)
     setLoading(false)
@@ -130,8 +194,13 @@ export function useActivityFeed(
   const loadMore = useCallback(async () => {
     if (loading || loadingMore || !hasMore || posts.length === 0) return
     setLoadingMore(true)
+    const request = requestRef.current
     const cursor = posts[posts.length - 1].completed_at
     const page = await fetchPage(cursor)
+    if (request !== requestRef.current) {
+      setLoadingMore(false)
+      return
+    }
     setPosts((prev) => {
       const seen = new Set(prev.map((p) => p.id))
       return [...prev, ...page.posts.filter((p) => !seen.has(p.id))]

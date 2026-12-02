@@ -1,274 +1,297 @@
-import { View, Text, ScrollView, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native'
-import { useRouter, useFocusEffect } from 'expo-router'
-import { useCallback, useState } from 'react'
-import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import MapView, { Marker } from 'react-native-maps'
-import { useQuests } from '@/hooks/useQuests'
-import { useActivityFeed, type FeedMode } from '@/hooks/useActivityFeed'
-import { useBlockedUsers } from '@/hooks/useBlockedUsers'
-import { useAuth } from '@/hooks/useAuth'
-import { useUnreadNotificationCount } from '@/hooks/useNotifications'
-import { FeedPostCard } from '@/components/FeedPostCard'
-import { AppHeader } from '@/components/AppHeader'
-import { EmptyState } from '@/components/EmptyState'
-import { COLORS, SPACING, RADIUS, CITY, CATEGORY_COLORS, TAB_BAR_CLEARANCE } from '@/lib/constants'
-import { track } from '@/lib/analytics'
+/**
+ * Quest feed: the wordmark and "Quest feed!" header with the notifications bell,
+ * today's stories rail, the Following / City switch, and a virtualised stack of
+ * PostBubbles. One reaction tray is open at a time; scrolling closes it.
+ */
 
-const CITY_SHORT = CITY.name.split(',')[0]
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import {
+  ActivityIndicator,
+  FlatList,
+  Pressable,
+  RefreshControl,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native'
+import { useFocusEffect, useRouter } from 'expo-router'
+import { Ionicons } from '@expo/vector-icons'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { BrandText } from '@/components/BrandText'
+import { PhotoViewer } from '@/components/PhotoViewer'
+import { PostBubble } from '@/components/feed/PostBubble'
+import { StoryRail } from '@/components/feed/StoryRail'
+import { SkeletonBubbleStack } from '@/components/ui/SkeletonBubble'
+import { Body, BodyStrong, Micro, Small, Title } from '@/components/ui/Text'
+import { useActivityFeed, type FeedMode, type FeedPost } from '@/hooks/useActivityFeed'
+import { useAuth } from '@/hooks/useAuth'
+import { useBlockedUsers } from '@/hooks/useBlockedUsers'
+import { useCityStories } from '@/hooks/useCityStories'
+import { useFollowingCount } from '@/hooks/useFollowingCount'
+import { useUnreadNotificationCount } from '@/hooks/useNotifications'
+import { track } from '@/lib/analytics'
+import { TAB_BAR_CLEARANCE } from '@/lib/constants'
+import { defaultFeedMode } from '@/lib/feed'
+import { formatBadgeCount } from '@/lib/socialNotifications'
+import { COLOR, RADIUS, SPACE } from '@/lib/theme'
+
+const MODES: { key: FeedMode; label: string }[] = [
+  { key: 'following', label: 'Following' },
+  { key: 'city', label: 'City' },
+]
+/** Earlier cells sit above later ones so each bubble and its tail overlap the next. */
+const Z_TOP = 1000
+const MAX_SCALE = 1.3
+
+type FeedCellProps = {
+  index: number
+  style?: StyleProp<ViewStyle>
+  children?: ReactNode
+  onLayout?: (event: LayoutChangeEvent) => void
+  // Passed by VirtualizedList; kept out of the View so they never reach the DOM on web.
+  item?: unknown
+  cellKey?: string
+}
+
+function FeedCell({ index, style, children, onLayout, item: _item, cellKey: _cellKey, ...rest }: FeedCellProps) {
+  const z = Math.max(1, Z_TOP - index)
+  return (
+    <View {...rest} onLayout={onLayout} style={[style, { zIndex: z, elevation: z }]}>
+      {children}
+    </View>
+  )
+}
 
 export default function FeedScreen() {
   const router = useRouter()
   const insets = useSafeAreaInsets()
-  const { quests } = useQuests()
-  const { profile } = useAuth()
+  const { profile, loading: authLoading } = useAuth()
   const { blockedIds, refetch: refetchBlocks } = useBlockedUsers(profile?.id)
-  const [mode, setMode] = useState<FeedMode>('city')
+  const { count: followingCount } = useFollowingCount(profile?.id)
+  const [mode, setMode] = useState<FeedMode | null>(null)
+  const [openTrayId, setOpenTrayId] = useState<string | null>(null)
+  const [storyQuestId, setStoryQuestId] = useState<string | null>(null)
   const { count: unreadCount, refetch: refetchUnread } = useUnreadNotificationCount(profile?.id)
-  const { posts, loading, loadingMore, hasMore, refetch, loadMore } = useActivityFeed(
+  const { stories, refetch: refetchStories } = useCityStories(profile?.id, blockedIds)
+  const { posts, loading, loadingMore, refetch, loadMore } = useActivityFeed(
     profile?.id,
     blockedIds,
-    mode
+    mode ?? 'city',
   )
 
-  function handleFeedChange() {
-    refetch()
-  }
+  // Default once: Following when you follow someone, otherwise City. Never overrides a tap.
+  useEffect(() => {
+    if (mode !== null) return
+    if (followingCount !== null) setMode(defaultFeedMode(followingCount))
+    else if (!authLoading && !profile) setMode('city')
+  }, [mode, followingCount, authLoading, profile])
 
   useFocusEffect(
     useCallback(() => {
+      if (mode === null) return
       track('feed_viewed', { post_count: posts.length, mode })
-    }, [posts.length, mode])
+    }, [posts.length, mode]),
   )
 
   useFocusEffect(
     useCallback(() => {
       refetchUnread()
-    }, [refetchUnread])
+    }, [refetchUnread]),
+  )
+
+  const [refreshing, setRefreshing] = useState(false)
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true)
+    try {
+      await Promise.all([refetch(), refetchStories(), refetchUnread()])
+    } finally {
+      setRefreshing(false)
+    }
+  }, [refetch, refetchStories, refetchUnread])
+
+  const selectMode = useCallback((next: FeedMode) => {
+    setOpenTrayId(null)
+    setMode(next)
+  }, [])
+
+  const story = storyQuestId !== null ? stories.find((s) => s.questId === storyQuestId) ?? null : null
+  const showSkeleton = mode === null || (loading && posts.length === 0)
+
+  const header = (
+    <View style={styles.header}>
+      <BrandText size="header" color={COLOR.ink} style={styles.logo} accessibilityLabel="Quest" />
+      <View style={styles.titleRow}>
+        <Title style={styles.title}>Quest feed!</Title>
+        <Pressable
+          onPress={() => router.push('/notifications')}
+          accessibilityRole="button"
+          accessibilityLabel={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+          style={styles.bell}
+        >
+          <Ionicons name="notifications-outline" size={22} color={COLOR.ink} />
+          {unreadCount > 0 ? (
+            <View style={styles.bellDot}>
+              <Micro color={COLOR.white}>{formatBadgeCount(unreadCount)}</Micro>
+            </View>
+          ) : null}
+        </Pressable>
+      </View>
+
+      <StoryRail stories={stories} onOpen={(i) => setStoryQuestId(stories[i]?.questId ?? null)} />
+
+      <View style={styles.modes} accessibilityRole="tablist">
+        {MODES.map((tab) => {
+          const selected = mode === tab.key
+          return (
+            <Pressable
+              key={tab.key}
+              onPress={() => selectMode(tab.key)}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={`Show the ${tab.label} feed`}
+              hitSlop={{ top: 4, bottom: 4 }}
+              style={[styles.mode, selected && styles.modeOn]}
+            >
+              <Small color={selected ? COLOR.white : COLOR.ink} maxFontSizeMultiplier={MAX_SCALE}>
+                {tab.label}
+              </Small>
+            </Pressable>
+          )
+        })}
+      </View>
+    </View>
+  )
+
+  const empty = showSkeleton ? (
+    <SkeletonBubbleStack count={3} />
+  ) : (
+    <View style={styles.empty}>
+      <Body tone="soft" style={styles.emptyCopy}>
+        {mode === 'following'
+          ? 'Follow people from the City tab and their quests land here.'
+          : 'Nobody’s posted today. Go be first.'}
+      </Body>
+      <Pressable
+        onPress={() => (mode === 'following' ? selectMode('city') : router.push('/quests'))}
+        accessibilityRole="button"
+        accessibilityLabel={mode === 'following' ? 'Browse the city' : 'Find a quest'}
+        style={({ pressed }) => [styles.cta, pressed && styles.ctaPressed]}
+      >
+        <BodyStrong color={COLOR.white}>{mode === 'following' ? 'Browse the city' : 'Find a quest'}</BodyStrong>
+      </Pressable>
+    </View>
+  )
+
+  const renderItem = ({ item, index }: { item: FeedPost; index: number }) => (
+    <PostBubble
+      post={item}
+      index={index}
+      isLast={index === posts.length - 1}
+      currentUserId={profile?.id}
+      trayOpen={openTrayId === item.id}
+      onTrayChange={(open) => setOpenTrayId(open ? item.id : null)}
+      onReported={() => refetch()}
+      onBlocked={() => {
+        refetchBlocks()
+        refetch()
+      }}
+    />
   )
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={{ paddingBottom: insets.bottom + TAB_BAR_CLEARANCE }}
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={[styles.header, { paddingTop: insets.top + 12 }]}>
-        <AppHeader
-          showBell
-          notificationCount={unreadCount}
-          onBellPress={() => router.push('/notifications')}
-        />
-        <Text style={styles.sectionLabel}>Activity Feed</Text>
-      </View>
+    <View style={styles.screen}>
+      <FlatList
+        data={showSkeleton ? [] : posts}
+        keyExtractor={(post) => post.id}
+        renderItem={renderItem}
+        extraData={openTrayId}
+        CellRendererComponent={FeedCell}
+        ListHeaderComponent={header}
+        ListEmptyComponent={empty}
+        ListFooterComponent={
+          loadingMore ? <ActivityIndicator color={COLOR.ink} style={styles.footer} /> : undefined
+        }
+        onEndReached={mode !== null ? loadMore : undefined}
+        onEndReachedThreshold={0.5}
+        onScrollBeginDrag={() => setOpenTrayId(null)}
+        contentContainerStyle={{
+          paddingTop: insets.top + SPACE.s5,
+          paddingBottom: insets.bottom + TAB_BAR_CLEARANCE,
+        }}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={COLOR.ink} colors={[COLOR.ink]} />
+        }
+      />
 
-      <TouchableOpacity
-        style={styles.mapCard}
-        activeOpacity={0.9}
-        onPress={() => router.push('/(tabs)/map')}
-        accessibilityRole="button"
-        accessibilityLabel="Open quest map"
-      >
-        <MapView
-          style={styles.map}
-          scrollEnabled={false}
-          zoomEnabled={false}
-          rotateEnabled={false}
-          pitchEnabled={false}
-          pointerEvents="none"
-          initialRegion={{
-            latitude: CITY.lat,
-            longitude: CITY.lng,
-            latitudeDelta: 0.06,
-            longitudeDelta: 0.06,
-          }}
-        >
-          {quests.slice(0, 8).map((quest) => (
-            <Marker
-              key={quest.id}
-              coordinate={{ latitude: quest.lat, longitude: quest.lng }}
-              pinColor={CATEGORY_COLORS[quest.category]}
-            />
-          ))}
-        </MapView>
-        <View style={styles.mapOverlay}>
-          <View style={styles.mapPill}>
-            <View style={styles.liveDot} />
-            <Text style={styles.mapPillText}>{quests.length} quests near you</Text>
-          </View>
-          <View style={styles.mapCta}>
-            <Text style={styles.mapCtaText}>See the map</Text>
-          </View>
-        </View>
-      </TouchableOpacity>
-
-      <View style={styles.modeTabs}>
-        {(
-          [
-            { key: 'city', label: CITY_SHORT },
-            { key: 'following', label: 'Following' },
-          ] as { key: FeedMode; label: string }[]
-        ).map((tab) => (
-          <TouchableOpacity
-            key={tab.key}
-            style={[styles.modeTab, mode === tab.key && styles.modeTabActive]}
-            onPress={() => setMode(tab.key)}
-            accessibilityRole="button"
-            accessibilityLabel={`Show ${tab.label} feed`}
-          >
-            <Text style={[styles.modeTabText, mode === tab.key && styles.modeTabTextActive]}>
-              {tab.label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <View style={styles.sectionRow}>
-        <Text style={styles.sectionTitle}>Recent Completions</Text>
-      </View>
-
-      {loading ? (
-        <Text style={styles.loading}>Loading feed…</Text>
-      ) : posts.length === 0 ? (
-        mode === 'following' ? (
-          <EmptyState
-            icon="🫶"
-            title="Your following feed is quiet"
-            subtitle="Follow adventurers from the city feed and their quests land here."
-            ctaLabel={`Browse the ${CITY_SHORT} feed`}
-            onCtaPress={() => setMode('city')}
-          />
-        ) : (
-          <EmptyState
-            icon="📸"
-            title="No completions yet"
-            subtitle="When players finish quests, their proof photos show up here."
-          />
-        )
-      ) : (
-        <View style={styles.feedList}>
-          {posts.map((post) => (
-            <FeedPostCard
-              key={post.id}
-              post={post}
-              currentUserId={profile?.id}
-              onReported={handleFeedChange}
-              onBlocked={() => {
-                refetchBlocks()
-                refetch()
-              }}
-            />
-          ))}
-          {hasMore ? (
-            <TouchableOpacity
-              style={styles.loadMoreBtn}
-              onPress={loadMore}
-              disabled={loadingMore}
-              activeOpacity={0.85}
-              accessibilityRole="button"
-              accessibilityLabel="Load more posts"
-            >
-              {loadingMore ? (
-                <ActivityIndicator size="small" color={COLORS.primary} />
-              ) : (
-                <Text style={styles.loadMoreText}>Load more</Text>
-              )}
-            </TouchableOpacity>
-          ) : null}
-        </View>
-      )}
-    </ScrollView>
+      <PhotoViewer
+        visible={story !== null}
+        photos={story?.photos ?? []}
+        startIndex={0}
+        questTitle={story?.title ?? ''}
+        onClose={() => setStoryQuestId(null)}
+        onStart={() => {
+          if (!story) return
+          setStoryQuestId(null)
+          router.push(`/quest/${story.questId}?source=feed`)
+        }}
+      />
+    </View>
   )
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  header: { paddingHorizontal: SPACING.xl, marginBottom: SPACING.md },
-  sectionLabel: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-    marginTop: SPACING.sm,
-  },
-  mapCard: {
-    marginHorizontal: SPACING.xl,
-    height: 176,
-    borderRadius: RADIUS.xxl,
-    overflow: 'hidden',
-    marginBottom: SPACING.lg,
-    shadowColor: COLORS.navy,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 12,
-    elevation: 4,
-  },
-  map: { ...StyleSheet.absoluteFillObject },
-  mapOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'space-between',
-    padding: SPACING.md,
-  },
-  mapPill: {
+  screen: { flex: 1, backgroundColor: COLOR.paper },
+  header: { gap: SPACE.s4, marginBottom: SPACE.s5 },
+  logo: { alignSelf: 'center' },
+  titleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 6,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderRadius: RADIUS.pill,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
+    gap: SPACE.s3,
+    paddingHorizontal: SPACE.s4,
   },
-  liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.success },
-  mapPillText: { color: COLORS.textPrimary, fontSize: 11, fontWeight: '700' },
-  mapCta: {
-    alignSelf: 'flex-end',
-    backgroundColor: 'rgba(255,255,255,0.92)',
+  title: { flex: 1 },
+  bell: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', marginRight: -SPACE.s2 },
+  bellDot: {
+    position: 'absolute',
+    top: 6,
+    right: 4,
+    minWidth: 16,
+    height: 16,
     borderRadius: RADIUS.pill,
-    paddingHorizontal: SPACING.md,
-    paddingVertical: 6,
+    backgroundColor: COLOR.ink,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
   },
-  mapCtaText: { color: COLORS.primary, fontSize: 11, fontWeight: '700' },
-  modeTabs: {
+  modes: {
     flexDirection: 'row',
-    marginHorizontal: SPACING.xl,
-    marginBottom: SPACING.md,
-    backgroundColor: COLORS.surface,
+    marginHorizontal: SPACE.s4,
+    padding: SPACE.s1,
+    gap: SPACE.s1,
     borderRadius: RADIUS.pill,
-    padding: 4,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    backgroundColor: COLOR.paperDeep,
   },
-  modeTab: {
+  mode: {
     flex: 1,
+    height: 36,
     alignItems: 'center',
-    paddingVertical: SPACING.sm + 2,
+    justifyContent: 'center',
     borderRadius: RADIUS.pill,
-    minHeight: 40,
+  },
+  modeOn: { backgroundColor: COLOR.ink },
+  empty: { alignItems: 'flex-start', paddingHorizontal: SPACE.s4, gap: SPACE.s3, marginTop: SPACE.s2 },
+  emptyCopy: { maxWidth: 320 },
+  cta: {
+    minHeight: 48,
+    paddingHorizontal: SPACE.s5,
+    borderRadius: RADIUS.pill,
+    backgroundColor: COLOR.ink,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  modeTabActive: { backgroundColor: COLORS.primary },
-  modeTabText: { color: COLORS.textMuted, fontSize: 13, fontWeight: '800' },
-  modeTabTextActive: { color: '#FFFFFF' },
-  sectionRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: SPACING.xl,
-    marginBottom: SPACING.md,
-  },
-  sectionTitle: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '900' },
-  feedList: { paddingHorizontal: SPACING.xl },
-  loading: { color: COLORS.textMuted, textAlign: 'center', marginTop: SPACING.xxl },
-  loadMoreBtn: {
-    alignSelf: 'center',
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.pill,
-    borderWidth: 1.5,
-    borderColor: COLORS.border,
-    paddingHorizontal: SPACING.xxl,
-    paddingVertical: SPACING.md,
-    minHeight: 44,
-    justifyContent: 'center',
-    marginTop: SPACING.xs,
-  },
-  loadMoreText: { color: COLORS.primary, fontSize: 13, fontWeight: '800' },
+  ctaPressed: { backgroundColor: COLOR.inkPressed, transform: [{ scale: 0.97 }] },
+  footer: { marginTop: SPACE.s5 },
 })

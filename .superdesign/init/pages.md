@@ -1,0 +1,271 @@
+# Pages
+
+## /feed (City)
+Entry: apps/mobile/app/(tabs)/feed.tsx
+Dependencies:
+- apps/mobile/components/FeedBubble.tsx
+  - apps/mobile/components/Avatar.tsx
+    - apps/mobile/lib/theme.ts
+  - apps/mobile/components/CommentsSheet.tsx
+    - apps/mobile/components/ReportPostSheet.tsx
+      - apps/mobile/components/ui/Text.tsx
+      - apps/mobile/lib/moderation.ts
+    - apps/mobile/components/ui/SkeletonRow.tsx
+      - apps/mobile/components/ui/Skeleton.tsx
+    - apps/mobile/hooks/useComments.ts
+      - apps/mobile/lib/supabase.ts
+      - apps/mobile/lib/analytics.ts
+      - apps/mobile/lib/socialNotifications.js
+    - apps/mobile/hooks/useActivityFeed.ts
+  - apps/mobile/components/Sticker.tsx
+    - apps/mobile/lib/stickerBoard.js
+  - apps/mobile/components/PhotoViewer.tsx
+    - apps/mobile/components/Pillow.tsx
+    - apps/mobile/hooks/useQuestPhotos.ts
+      - apps/mobile/hooks/useAuth.tsx
+        - apps/mobile/lib/notifications.ts
+        - apps/mobile/lib/submissionQueueStore.ts
+        - apps/mobile/lib/profiles.ts
+        - apps/mobile/lib/types.ts
+    - apps/mobile/lib/copy.js
+    - apps/mobile/lib/ownSelfiePath.js
+    - apps/mobile/lib/selfieUrl.ts
+    - apps/mobile/lib/sizedImageUrl.ts
+  - apps/mobile/components/ShareStoryModal.tsx
+    - apps/mobile/components/ShareCompletionCard.tsx
+      - apps/mobile/components/BrandText.tsx
+        - apps/mobile/lib/constants.ts
+  - apps/mobile/lib/thisWeek.ts
+- apps/mobile/components/ui/SkeletonBubble.tsx
+- apps/mobile/hooks/useBlockedUsers.ts
+- apps/mobile/hooks/useNotifications.ts
+- apps/mobile/hooks/useQuests.ts
+  - apps/mobile/lib/routeParams.ts
+
+## /quest/[id]
+Entry: apps/mobile/app/quest/[id].tsx
+Dependencies:
+- apps/mobile/components/PhotoViewer.tsx
+  - apps/mobile/components/Avatar.tsx
+    - apps/mobile/lib/theme.ts
+  - apps/mobile/components/Pillow.tsx
+  - apps/mobile/components/ui/Text.tsx
+  - apps/mobile/hooks/useActivityFeed.ts
+    - apps/mobile/lib/supabase.ts
+  - apps/mobile/hooks/useQuestPhotos.ts
+    - apps/mobile/hooks/useAuth.tsx
+      - apps/mobile/lib/analytics.ts
+      - apps/mobile/lib/notifications.ts
+      - apps/mobile/lib/submissionQueueStore.ts
+        - apps/mobile/lib/queueGuard.js
+        - apps/mobile/lib/submissionQueue.js
+      - apps/mobile/lib/profiles.ts
+        - apps/mobile/lib/onboarding.ts
+        - apps/mobile/lib/types.ts
+  - apps/mobile/lib/copy.js
+  - apps/mobile/lib/ownSelfiePath.js
+  - apps/mobile/lib/selfieUrl.ts
+  - apps/mobile/lib/sizedImageUrl.ts
+- apps/mobile/components/questpage/QuestHero.tsx
+  - apps/mobile/components/Sticker.tsx
+    - apps/mobile/lib/stickerBoard.js
+  - apps/mobile/lib/constants.ts
+    - apps/mobile/lib/xpLevels.js
+  - apps/mobile/lib/questPage.js
+- apps/mobile/components/questpage/QuestHeroSkeleton.tsx
+- apps/mobile/components/questpage/QuestPhotos.tsx
+  - apps/mobile/lib/relativeTime.js
+- apps/mobile/components/questpage/QuestSteps.tsx
+- apps/mobile/components/questpage/QuestWhere.tsx
+  - apps/mobile/components/ZoneMap.tsx
+    - apps/mobile/lib/victoriaBoundary.ts
+  - apps/mobile/components/questpage/ZoneLine.tsx
+- apps/mobile/components/ui/SkeletonFolder.tsx
+  - apps/mobile/components/ui/Skeleton.tsx
+- apps/mobile/hooks/useGeofenceCheck.ts
+- apps/mobile/hooks/useQuests.ts
+  - apps/mobile/lib/routeParams.ts
+- apps/mobile/hooks/useXpBoosts.ts
+- apps/mobile/lib/permissions.ts
+- apps/mobile/lib/zoneStatus.ts
+  - apps/mobile/lib/thisWeek.ts
+
+## /quests
+Entry: apps/mobile/app/(tabs)/quests.tsx
+Dependencies:
+- apps/mobile/components/BrandText.tsx
+  - apps/mobile/lib/constants.ts
+    - apps/mobile/lib/xpLevels.js
+    - apps/mobile/lib/theme.ts
+    - apps/mobile/lib/copy.js
+- apps/mobile/components/quests/QuestCard.tsx
+  - apps/mobile/components/ui/Text.tsx
+  - apps/mobile/lib/questList.js
+  - apps/mobile/lib/sizedImageUrl.ts
+  - apps/mobile/lib/thisWeekLabels.js
+- apps/mobile/components/quests/QuestFilters.tsx
+- apps/mobile/components/quests/QuestsMapPreview.tsx
+  - apps/mobile/components/quests/QuestsMapPreview.shared.tsx
+    - apps/mobile/lib/types.ts
+- apps/mobile/hooks/usePassiveLocation.ts
+  - apps/mobile/lib/permissions.ts
+- apps/mobile/hooks/useQuests.ts
+  - apps/mobile/lib/supabase.ts
+  - apps/mobile/lib/routeParams.ts
+- apps/mobile/hooks/useWeeklyQuestCounts.ts
+  - apps/mobile/lib/sentry.ts
+    - apps/mobile/lib/feedback.js
+    - apps/mobile/lib/publicKey.ts
+    - apps/mobile/lib/sentryScrub.js
+- apps/mobile/lib/analytics.ts
+
+## / (This week)
+Entry: apps/mobile/app/(tabs)/index.tsx
+Dependencies:
+- apps/mobile/components/thisweek/CitySheet.tsx
+  - apps/mobile/components/ui/Text.tsx
+    - apps/mobile/lib/theme.ts
+  - apps/mobile/hooks/useThisWeek.ts
+    - apps/mobile/lib/supabase.ts
+    - apps/mobile/lib/thisWeek.ts
+      - apps/mobile/lib/copy.js
+  - apps/mobile/lib/thisWeekLabels.js
+  - apps/mobile/components/thisweek/CityNoteRow.tsx
+    - apps/mobile/components/Avatar.tsx
+    - apps/mobile/components/Pillow.tsx
+    - apps/mobile/components/Sticker.tsx
+      - apps/mobile/lib/stickerBoard.js
+    - apps/mobile/lib/relativeTime.js
+    - apps/mobile/lib/sizedImageUrl.ts
+- apps/mobile/components/thisweek/PickedFromPill.tsx
+- apps/mobile/components/thisweek/StandingCard.tsx
+  - apps/mobile/components/scraps/index.tsx
+- apps/mobile/components/thisweek/WeekHeader.tsx
+  - apps/mobile/components/BrandText.tsx
+    - apps/mobile/lib/constants.ts
+      - apps/mobile/lib/xpLevels.js
+- apps/mobile/components/thisweek/WeekSentence.tsx
+- apps/mobile/hooks/useAuth.tsx
+  - apps/mobile/lib/analytics.ts
+  - apps/mobile/lib/notifications.ts
+  - apps/mobile/lib/submissionQueueStore.ts
+    - apps/mobile/lib/queueGuard.js
+    - apps/mobile/lib/submissionQueue.js
+  - apps/mobile/lib/profiles.ts
+    - apps/mobile/lib/onboarding.ts
+    - apps/mobile/lib/types.ts
+- apps/mobile/hooks/useBlockedUsers.ts
+- apps/mobile/hooks/useUserCompletions.ts
+
+## /submit/[questId]
+Entry: apps/mobile/app/submit/[questId].tsx
+Dependencies:
+- apps/mobile/components/CompletionCelebration.tsx
+  - apps/mobile/components/Pillow.tsx
+    - apps/mobile/lib/theme.ts
+  - apps/mobile/components/Sticker.tsx
+    - apps/mobile/lib/stickerBoard.js
+  - apps/mobile/components/badges/BadgeVisual.tsx
+    - apps/mobile/lib/constants.ts
+      - apps/mobile/lib/xpLevels.js
+      - apps/mobile/lib/copy.js
+    - apps/mobile/lib/badgeCatalog.ts
+    - apps/mobile/components/badges/art.tsx
+      - apps/mobile/components/badges/medal.tsx
+      - apps/mobile/components/badges/pixel.tsx
+  - apps/mobile/components/scraps/index.tsx
+  - apps/mobile/components/ui/Text.tsx
+  - apps/mobile/lib/thisWeek.ts
+  - apps/mobile/lib/xpCopy.js
+- apps/mobile/components/ShareStoryModal.tsx
+  - apps/mobile/components/ShareCompletionCard.tsx
+    - apps/mobile/components/BrandText.tsx
+  - apps/mobile/lib/analytics.ts
+- apps/mobile/hooks/useAuth.tsx
+  - apps/mobile/lib/supabase.ts
+  - apps/mobile/lib/notifications.ts
+  - apps/mobile/lib/submissionQueueStore.ts
+    - apps/mobile/lib/queueGuard.js
+    - apps/mobile/lib/submissionQueue.js
+  - apps/mobile/lib/profiles.ts
+    - apps/mobile/lib/onboarding.ts
+    - apps/mobile/lib/types.ts
+- apps/mobile/hooks/useGeofenceCheck.ts
+  - apps/mobile/lib/victoriaBoundary.ts
+- apps/mobile/hooks/useLocation.ts
+  - apps/mobile/lib/permissions.ts
+- apps/mobile/hooks/useQuests.ts
+  - apps/mobile/lib/routeParams.ts
+- apps/mobile/lib/celebration.ts
+- apps/mobile/lib/badgeFromDb.ts
+- apps/mobile/lib/submissionAttempt.js
+- apps/mobile/lib/submitCompletion.ts
+  - apps/mobile/lib/uploadImage.ts
+- apps/mobile/hooks/useSubmissionQueue.tsx
+- apps/mobile/lib/zoneStatus.ts
+- apps/mobile/components/ZoneMap.tsx
+
+## /leaderboard
+Entry: apps/mobile/app/(tabs)/leaderboard.tsx
+Dependencies:
+- apps/mobile/components/Avatar.tsx
+  - apps/mobile/lib/theme.ts
+- apps/mobile/components/Sticker.tsx
+  - apps/mobile/lib/stickerBoard.js
+- apps/mobile/components/ui/Text.tsx
+- apps/mobile/hooks/useAuth.tsx
+  - apps/mobile/lib/supabase.ts
+  - apps/mobile/lib/analytics.ts
+  - apps/mobile/lib/notifications.ts
+  - apps/mobile/lib/submissionQueueStore.ts
+    - apps/mobile/lib/queueGuard.js
+    - apps/mobile/lib/submissionQueue.js
+  - apps/mobile/lib/profiles.ts
+    - apps/mobile/lib/onboarding.ts
+      - apps/mobile/lib/constants.ts
+        - apps/mobile/lib/xpLevels.js
+        - apps/mobile/lib/copy.js
+    - apps/mobile/lib/types.ts
+- apps/mobile/hooks/useWeekRecap.ts
+  - apps/mobile/lib/recapWeek.js
+- apps/mobile/lib/thisWeek.ts
+
+## /profile
+Entry: apps/mobile/app/(tabs)/profile.tsx
+Dependencies:
+- apps/mobile/components/Avatar.tsx
+  - apps/mobile/lib/theme.ts
+- apps/mobile/components/RewardsRow.tsx
+  - apps/mobile/components/badges/BadgeVisual.tsx
+    - apps/mobile/lib/constants.ts
+      - apps/mobile/lib/xpLevels.js
+      - apps/mobile/lib/copy.js
+    - apps/mobile/lib/badgeCatalog.ts
+    - apps/mobile/components/badges/art.tsx
+      - apps/mobile/components/badges/medal.tsx
+      - apps/mobile/components/badges/pixel.tsx
+  - apps/mobile/components/ui/Text.tsx
+- apps/mobile/components/stickers/StickerPage.tsx
+  - apps/mobile/components/Sticker.tsx
+    - apps/mobile/lib/stickerBoard.js
+  - apps/mobile/hooks/useStickerPage.ts
+    - apps/mobile/lib/supabase.ts
+- apps/mobile/components/WaitingToSend.tsx
+  - apps/mobile/hooks/useSubmissionQueue.tsx
+    - apps/mobile/hooks/useAuth.tsx
+      - apps/mobile/lib/analytics.ts
+      - apps/mobile/lib/notifications.ts
+      - apps/mobile/lib/submissionQueueStore.ts
+        - apps/mobile/lib/queueGuard.js
+        - apps/mobile/lib/submissionQueue.js
+      - apps/mobile/lib/profiles.ts
+        - apps/mobile/lib/onboarding.ts
+        - apps/mobile/lib/types.ts
+    - apps/mobile/lib/xpCopy.js
+    - apps/mobile/lib/submissionAttempt.js
+    - apps/mobile/lib/submitCompletion.ts
+      - apps/mobile/lib/uploadImage.ts
+- apps/mobile/hooks/useFollow.ts
+  - apps/mobile/lib/socialNotifications.js
+- apps/mobile/hooks/useUserCompletions.ts
+- apps/mobile/lib/badgeFromDb.ts
