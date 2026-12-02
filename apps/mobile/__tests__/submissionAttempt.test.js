@@ -12,6 +12,8 @@ const {
   selfiePhotoPath,
   captureAttempt,
   classifyInsertError,
+  isMissingCaptionColumn,
+  withoutCaption,
   photoUrlMatchesPath,
 } = require(path.join(__dirname, '../lib/submissionAttempt.js'))
 
@@ -70,6 +72,50 @@ test('insert errors: rate limit (23514) is not mistaken for the geofence', () =>
   assert.strictEqual(classifyInsertError({ code: '42501', message: 'permission denied' }), 'rejected')
   assert.strictEqual(classifyInsertError({ code: '', message: 'TypeError: Network request failed' }), 'network')
   assert.strictEqual(classifyInsertError(null), null)
+})
+
+test('a caption CHECK violation is rejected, not outside the zone', () => {
+  assert.strictEqual(
+    classifyInsertError({
+      code: '23514',
+      message: 'new row for relation "completions" violates check constraint "completions_caption_check"',
+      details: 'Failing row contains (...)',
+    }),
+    'rejected',
+  )
+  assert.strictEqual(
+    classifyInsertError({ code: '23514', message: 'check failed', details: 'constraint completions_caption_check' }),
+    'rejected',
+  )
+  // Geofence and other checks keep their meaning.
+  assert.strictEqual(classifyInsertError({ code: '23514', message: 'GEOFENCE_VIOLATION' }), 'outside_zone')
+})
+
+test('a database without migration 054 is spotted by the missing caption column', () => {
+  assert.strictEqual(
+    isMissingCaptionColumn({ code: 'PGRST204', message: "Could not find the 'caption' column of 'completions' in the schema cache" }),
+    true,
+  )
+  assert.strictEqual(
+    isMissingCaptionColumn({ code: '42703', message: 'column "caption" of relation "completions" does not exist' }),
+    true,
+  )
+  assert.strictEqual(
+    isMissingCaptionColumn({ code: '23514', message: 'new row for relation "completions" violates check constraint "completions_caption_check"' }),
+    false,
+  )
+  assert.strictEqual(
+    isMissingCaptionColumn({ code: 'PGRST204', message: "Could not find the 'xp_awarded' column of 'completions' in the schema cache" }),
+    false,
+  )
+  assert.strictEqual(isMissingCaptionColumn({ code: '', message: 'TypeError: Network request failed' }), false)
+  assert.strictEqual(isMissingCaptionColumn(null), false)
+})
+
+test('the caption-less retry keeps every other field', () => {
+  const row = { user_id: 'u', quest_id: 'q', photo_url: 'p', caption: 'hello' }
+  assert.deepStrictEqual(withoutCaption(row), { user_id: 'u', quest_id: 'q', photo_url: 'p' })
+  assert.strictEqual(row.caption, 'hello')
 })
 
 test('a duplicate only owns the photo when the stored URL is this attempt', () => {

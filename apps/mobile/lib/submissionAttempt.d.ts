@@ -17,6 +17,10 @@ export function captureAttempt(
   makeId?: (now: number) => string,
 ): CapturedAttempt | null
 export function classifyInsertError(
-  error: { code?: string | null; message?: string | null; hint?: string | null } | null | undefined,
+  error: { code?: string | null; message?: string | null; hint?: string | null; details?: string | null } | null | undefined,
 ): InsertErrorKind | null
+export function isMissingCaptionColumn(
+  error: { code?: string | null; message?: string | null } | null | undefined,
+): boolean
+export function withoutCaption<T extends { caption?: unknown }>(row: T): Omit<T, 'caption'>
 export function photoUrlMatchesPath(url: string | null | undefined, path: string): boolean

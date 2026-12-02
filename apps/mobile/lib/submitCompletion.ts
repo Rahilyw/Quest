@@ -1,8 +1,10 @@
 import {
   classifyInsertError,
+  isMissingCaptionColumn,
   photoUrlMatchesPath,
   placePhotoPath,
   selfiePhotoPath,
+  withoutCaption,
   type CapturedAttempt,
 } from '@/lib/submissionAttempt'
 import { normalizeCaption } from '@/lib/feed'
@@ -141,7 +143,8 @@ export async function submitCompletion(input: SubmitCompletionInput): Promise<Su
     }
   }
 
-  const insertRow = {
+  const caption = normalizeCaption(input.caption)
+  let insertRow: Record<string, unknown> = {
     user_id: userId,
     quest_id: questId,
     photo_url: publicUrl,
@@ -149,7 +152,9 @@ export async function submitCompletion(input: SubmitCompletionInput): Promise<Su
     lat: attempt.lat,
     lng: attempt.lng,
     gps_accuracy: attempt.accuracy,
-    caption: normalizeCaption(input.caption),
+    // Only sent when there is one, so a database without 054 still accepts a
+    // caption-less proof.
+    ...(caption ? { caption } : {}),
     // The server sets completed_at to now() regardless (F-003).
     completed_at: new Date().toISOString(),
   }
@@ -157,19 +162,30 @@ export async function submitCompletion(input: SubmitCompletionInput): Promise<Su
   let completion: VerifiedCompletion | null = null
   try {
     // Prefer the 043 columns; if they are missing, retry without them so
-    // pre-043 environments still verify.
+    // pre-043 environments still verify. Likewise a caption on a database
+    // without 054 (C2): retry once without it rather than lose the proof.
     // types: Insert marks xp_awarded NOT NULL, but the server trigger owns it (043).
+    let select = 'id, completed_at, xp_awarded, xp_reason'
     let { data, error } = await supabase
       .from('completions')
       .insert(insertRow as never)
-      .select('id, completed_at, xp_awarded, xp_reason')
+      .select(select)
       .single()
 
-    if (error && isMissingXpColumn(error)) {
+    // Each fallback runs at most once, in whichever order the server reports them.
+    for (let i = 0; i < 2 && error; i += 1) {
+      if (isMissingXpColumn(error) && select.includes('xp_awarded')) {
+        select = 'id, completed_at'
+      } else if ('caption' in insertRow && isMissingCaptionColumn(error)) {
+        // No 054 on this database: the caption is lost, the proof is not.
+        insertRow = withoutCaption(insertRow)
+      } else {
+        break
+      }
       ;({ data, error } = await supabase
         .from('completions')
         .insert(insertRow as never)
-        .select('id, completed_at')
+        .select(select)
         .single())
     }
 
@@ -228,11 +244,13 @@ export async function submitCompletion(input: SubmitCompletionInput): Promise<Su
       // the caller deletes it when the player gives up on the capture.
       return { kind, uploadedPlacePath }
     }
-    const xp = readXpFields(data as Record<string, unknown> | null)
-    completion = data
+    // The select string is chosen at run time, so the row type is spelled out here.
+    const row = data as unknown as { id: string; completed_at: string } | null
+    const xp = readXpFields(row as Record<string, unknown> | null)
+    completion = row
       ? {
-          id: data.id,
-          completed_at: data.completed_at,
+          id: row.id,
+          completed_at: row.completed_at,
           xp_awarded: xp.xp_awarded,
           xp_reason: xp.xp_reason,
         }

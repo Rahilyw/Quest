@@ -42,16 +42,40 @@ function captureAttempt(coords, now = new Date(), makeId = newAttemptId) {
  *  - 'network'       no server answer, the row may or may not exist
  *
  * RATE_LIMITED is raised with SQLSTATE 23514 (check_violation), the same code
- * as GEOFENCE_VIOLATION, so it has to be matched first.
+ * as GEOFENCE_VIOLATION, so it has to be matched first. So is the 054 caption
+ * CHECK: a bad caption is a server answer about this row, not the geofence.
  */
 function classifyInsertError(error) {
   if (!error) return null
   const message = typeof error.message === 'string' ? error.message : ''
+  const details = typeof error.details === 'string' ? error.details : ''
   if (error.code === '23505') return 'duplicate'
   if (message.includes('RATE_LIMITED') || error.hint === 'RATE_LIMITED') return 'rate_limited'
+  if (message.includes('completions_caption_check') || details.includes('completions_caption_check')) {
+    return 'rejected'
+  }
   if (message.includes('GEOFENCE_VIOLATION') || error.code === '23514') return 'outside_zone'
   if (error.code) return 'rejected'
   return 'network'
+}
+
+/**
+ * True when an insert failed because the database has no `caption` column
+ * (migration 054 not applied): PostgREST PGRST204, or Postgres 42703. The 054
+ * CHECK constraint name also contains "caption" and is not a missing column.
+ */
+function isMissingCaptionColumn(error) {
+  if (!error) return false
+  const message = typeof error.message === 'string' ? error.message : ''
+  if (message.includes('completions_caption_check')) return false
+  if (error.code !== 'PGRST204' && error.code !== '42703') return false
+  return /\bcaption\b/.test(message)
+}
+
+/** The same insert row without its caption, for the pre-054 retry. */
+function withoutCaption(row) {
+  const { caption: _caption, ...rest } = row
+  return rest
 }
 
 /** True when a stored proof-photos public URL points at this storage path. */
@@ -65,5 +89,7 @@ module.exports = {
   selfiePhotoPath,
   captureAttempt,
   classifyInsertError,
+  isMissingCaptionColumn,
+  withoutCaption,
   photoUrlMatchesPath,
 }
