@@ -47,9 +47,21 @@ export interface PostBubbleProps {
   currentUserId?: string
   onReported?: (completionId: string) => void
   onBlocked?: (userId: string) => void
+  /** Controlled reaction tray (the screen keeps one open at a time). Omit to let the bubble manage it. */
+  trayOpen?: boolean
+  onTrayChange?: (open: boolean) => void
 }
 
-export function PostBubble({ post, index, isLast, currentUserId, onReported, onBlocked }: PostBubbleProps) {
+export function PostBubble({
+  post,
+  index,
+  isLast,
+  currentUserId,
+  onReported,
+  onBlocked,
+  trayOpen: trayOpenProp,
+  onTrayChange,
+}: PostBubbleProps) {
   const router = useRouter()
   const screen = useWindowDimensions()
   const cat = getCategory(post.quest.category)
@@ -61,7 +73,8 @@ export function PostBubble({ post, index, isLast, currentUserId, onReported, onB
   const [commentsOpen, setCommentsOpen] = useState(false)
   const [shareOpen, setShareOpen] = useState(false)
   const [viewerOpen, setViewerOpen] = useState(false)
-  const [trayOpen, setTrayOpen] = useState(false)
+  const [trayOpenInner, setTrayOpenInner] = useState(false)
+  const trayOpen = trayOpenProp ?? trayOpenInner
   // Inner width of the bubble; the window estimate holds until the first layout.
   const [photoWidth, setPhotoWidth] = useState(() => Math.max(0, Math.round(screen.width - SPACE.s4 * 4)))
   const [bubbleHeight, setBubbleHeight] = useState(0)
@@ -94,6 +107,11 @@ export function PostBubble({ post, index, isLast, currentUserId, onReported, onB
 
   function openQuest() {
     router.push(`/quest/${post.questId}?source=feed`)
+  }
+
+  function setTrayOpen(open: boolean) {
+    if (trayOpenProp === undefined) setTrayOpenInner(open)
+    onTrayChange?.(open)
   }
 
   function pickReaction(kind: ReactionKind) {

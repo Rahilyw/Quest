@@ -91,6 +91,8 @@ export function useActivityFeed(
   const [loadingMore, setLoadingMore] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const reportedIdsRef = useRef<Set<string>>(new Set())
+  /** Bumped on every refetch so a slower, older request (another mode) can't overwrite a newer one. */
+  const requestRef = useRef(0)
 
   const fetchPage = useCallback(
     async (cursor: string | null): Promise<{ posts: FeedPost[]; hasMore: boolean }> => {
@@ -152,6 +154,7 @@ export function useActivityFeed(
   )
 
   const refetch = useCallback(async () => {
+    const request = ++requestRef.current
     setLoading(true)
 
     if (viewerId) {
@@ -163,6 +166,7 @@ export function useActivityFeed(
     }
 
     const page = await fetchPage(null)
+    if (request !== requestRef.current) return
     setPosts(page.posts)
     setHasMore(page.hasMore)
     setLoading(false)
@@ -171,8 +175,13 @@ export function useActivityFeed(
   const loadMore = useCallback(async () => {
     if (loading || loadingMore || !hasMore || posts.length === 0) return
     setLoadingMore(true)
+    const request = requestRef.current
     const cursor = posts[posts.length - 1].completed_at
     const page = await fetchPage(cursor)
+    if (request !== requestRef.current) {
+      setLoadingMore(false)
+      return
+    }
     setPosts((prev) => {
       const seen = new Set(prev.map((p) => p.id))
       return [...prev, ...page.posts.filter((p) => !seen.has(p.id))]
