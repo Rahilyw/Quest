@@ -188,6 +188,36 @@ while unapplied, and SQL only on the CI local stack.
 - Next concrete action: Cursor finishes the Z fixes and M5. Then the coordinator merges them,
   opens the build-2 PR (B2), and cuts `cursor/build-3`.
 
+### Continuation — December 1, 2026, production migrations 041–054
+
+- **Owner-confirmed remote state, Dec 1, 2026.** The owner ran
+  `npx supabase db push --remote --include-all` against production (`xuviwarpgvxzpouqesrv`).
+  It applied, in one push: `041_push_outbox_draining`, `042_proof_photo_owner_policies`,
+  `043_xp_events`, `044_stickers`, `046_storage_and_token_hardening`,
+  `054_feed_captions_reactions`. **045 (duo) is still not applied.** This supersedes the
+  "041–044 not applied" lines above. Production now has 002–044, 046 and 054 (plus the
+  baseline `20260619010246`).
+- The runsheet planned these one at a time with a dry run and a check each. The checks have
+  **not** been recorded as run on production. Still to do, from
+  [OWNER-RUNSHEET.md](OWNER-RUNSHEET.md):
+  - Verify: paste `supabase/verify/041.sql`, `042.sql`, `043.sql`, `044.sql` and `046.sql` into
+    the SQL Editor, and run the two 054 checks in O9c (caption SELECT grant returns 2 rows;
+    `to_regclass('public.completion_reactions')` is not null). Paste the results here.
+  - O2: the two Vault secrets (`push_outbox_function_url`, `push_outbox_webhook_secret`) and
+    `pg_net` enabled.
+  - O4: push secrets, deploy `send-push-outbox` and `send-social-push`, the database webhooks,
+    and the drain test.
+  - O5: the admin deploy that includes `/xp-events`.
+- 054 went live before the City feed PR (#25) merged. That order is safe: the shipped app does
+  not read captions or reactions, and the new build also works without 054 (it drops the
+  caption and fails the three new reactions with a message).
+- When 045 ships (O13), `db push --remote --include-all` is needed again because 045 sorts
+  before 046; its dry run must list only `045_duo_quests.sql`.
+- Code state: PRs #22 (This week), #23 (Quests explore), #24 (quest page) and #25 (City feed)
+  are stacked and open, not merged. CI's `scripts/db-local/apply.sh` now applies through 054.
+- Next concrete action: owner runs the verify checks above and pastes the results here; then
+  O2, O4 and O5.
+
 The sections below preserve the Nov 10 campaign record and may contain facts that were true
 only for that session; use the continuation above and linked current docs for present status.
 
