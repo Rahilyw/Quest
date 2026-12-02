@@ -31,7 +31,7 @@ import { resolveBadgeSpec } from '@/lib/badgeFromDb'
 import type { BadgeSpec } from '@/lib/badgeCatalog'
 import type { Badge } from '@/lib/types'
 import { paramAsString } from '@/lib/routeParams'
-import { CAPTION_MAX, captionCounter, normalizeCaption } from '@/lib/feed'
+import { CAPTION_MAX, capCaptionInput, captionCounter, normalizeCaption } from '@/lib/feed'
 import { captureAttempt, type CapturedAttempt } from '@/lib/submissionAttempt'
 import { removeProofQuietly, submitCompletion } from '@/lib/submitCompletion'
 import { resolveXpAwarded, xpMultiplier } from '@/lib/xpCopy'
@@ -659,10 +659,11 @@ export default function Submit() {
           <View style={styles.captionWrap}>
             <TextInput
               value={captionText}
-              onChangeText={setCaptionText}
+              onChangeText={(t) => setCaptionText(capCaptionInput(t))}
               placeholder="Add a caption (optional)…"
               placeholderTextColor={COLOR.inkSoft}
-              maxLength={CAPTION_MAX}
+              // Hard backstop only: the real cap is 140 code points, in onChangeText.
+              maxLength={CAPTION_MAX * 2}
               returnKeyType="done"
               blurOnSubmit
               maxFontSizeMultiplier={1.3}

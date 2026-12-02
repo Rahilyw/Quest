@@ -23,6 +23,7 @@ const {
   POST_SELECT_PRE_054,
   STORIES_SELECT,
   attachOwnSelfies,
+  capCaptionInput,
 } = require(path.join(__dirname, '../lib/feed.js'))
 
 let passed = 0
@@ -194,6 +195,15 @@ check('pre-054 feed select drops captions and reactions, keeps the rest', () => 
   for (const part of ['id', 'user_id', 'quest_id', 'photo_url', 'completed_at', 'completion_likes(count)', 'completion_comments(count)', 'action_phrase']) {
     ok(POST_SELECT_PRE_054.includes(part), part)
   }
+})
+
+check('caption input caps at 140 code points, not UTF-16 units', () => {
+  const emoji = '\u{1F600}'
+  strictEqual(capCaptionInput('hi'), 'hi')
+  strictEqual(capCaptionInput(emoji.repeat(100)), emoji.repeat(100))
+  strictEqual(capCaptionInput(emoji.repeat(141)), emoji.repeat(140))
+  strictEqual(captionLength(capCaptionInput('a'.repeat(200))), CAPTION_MAX)
+  strictEqual(capCaptionInput(''), '')
 })
 
 check('default tab', () => {

@@ -44,6 +44,7 @@ export const STORIES_SELECT: string
 
 export function normalizeCaption(raw: string | null | undefined): string | null
 export function captionLength(s: string): number
+export function capCaptionInput(text: string): string
 export function captionCounter(s: string): string | null
 export function bubbleCopy(post: {
   caption: string | null

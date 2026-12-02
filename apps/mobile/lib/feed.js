@@ -42,6 +42,12 @@ function normalizeCaption(raw) {
   return [...collapsed].slice(0, CAPTION_MAX).join('').trim()
 }
 
+/** Live cap for the caption field: 140 code points, so emoji count as one each. */
+function capCaptionInput(text) {
+  const chars = [...text]
+  return chars.length > CAPTION_MAX ? chars.slice(0, CAPTION_MAX).join('') : text
+}
+
 function captionCounter(s) {
   const len = captionLength(s)
   return len < COUNTER_FROM ? null : `${Math.max(0, CAPTION_MAX - len)} left`
@@ -160,6 +166,7 @@ module.exports = {
   POST_SELECT_PRE_054,
   STORIES_SELECT,
   normalizeCaption,
+  capCaptionInput,
   captionLength,
   captionCounter,
   bubbleCopy,
