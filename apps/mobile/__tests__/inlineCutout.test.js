@@ -8,7 +8,7 @@ const assert = require('assert')
 const fs = require('fs')
 const path = require('path')
 const libPath = path.join(__dirname, '../lib/inlineCutout.js')
-const { inlineCutoutMetrics, glueLastWord, STICKER_TILTS } = require(libPath)
+const { inlineCutoutMetrics, glueLastWord, STICKER_TILTS, cutoutScale, showCutout } = require(libPath)
 
 let passed = 0
 function check(name, fn) {
@@ -61,6 +61,29 @@ check('collapses and trims whitespace', () => {
 })
 check('empty phrase', () => {
   assert.deepStrictEqual(glueLastWord(''), { lead: '', last: '' })
+})
+
+console.log('\n--- inlineCutout: final-review fixes ---')
+check('cutoutScale follows smaller and larger text, capped at 1.3', () => {
+  assert.strictEqual(cutoutScale(0.85), 0.85)
+  assert.strictEqual(cutoutScale(1), 1)
+  assert.strictEqual(cutoutScale(1.6), 1.3)
+  assert.strictEqual(cutoutScale(0), 1)            // a bad reading falls back to normal size
+  assert.strictEqual(cutoutScale(Number.NaN), 1)
+})
+check('small text shrinks the sticker with the line (never taller than the line drawn)', () => {
+  for (const scale of [0.82, 0.85, 0.94, 1, 1.15, 1.3]) {
+    const m = inlineCutoutMetrics({ fontSize: 30, lineHeight: 44, scale })
+    assert.ok(m.image <= 44 * scale + 0.5, `image ${m.image} taller than the ${44 * scale}pt line at ${scale}`)
+  }
+})
+check('a failed cutout shows again once its URL changes', () => {
+  assert.strictEqual(showCutout('a.webp', null), true)
+  assert.strictEqual(showCutout('a.webp', 'a.webp'), false)
+  assert.strictEqual(showCutout('b.webp', 'a.webp'), true)
+})
+check('only ordinary whitespace splits words (an author NBSP stays glued)', () => {
+  assert.deepStrictEqual(glueLastWord('run 5 km'), { lead: 'run ', last: '5 km' })
 })
 
 console.log('\n--- inlineCutout: tilts and CI guard ---')

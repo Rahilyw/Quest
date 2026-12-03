@@ -9,33 +9,34 @@
 import { useState } from 'react'
 import { StyleSheet, View } from 'react-native'
 import { Sticker } from '@/components/Sticker'
-import type { InlineCutoutMetrics } from '@/lib/inlineCutout'
+import { showCutout, type InlineCutoutMetrics } from '@/lib/inlineCutout'
 
 const NBSP = '\u00A0'
 
 /**
  * Rendered inside a Text: the leading non-breaking space glues the sticker to the word before
  * it, and it goes away with the sticker if the image fails, so no stray space is left behind.
+ * A failure hides only that URL; a re-uploaded cutout or a refresh key gets a fresh try.
  */
 export function InlineCutout({ uri, tilt, metrics }: { uri: string; tilt: number; metrics: InlineCutoutMetrics }) {
-  const [failed, setFailed] = useState(false)
-  if (failed) return null
+  const [failedUri, setFailedUri] = useState<string | null>(null)
+  if (!showCutout(uri, failedUri)) return null
   return (
     <>
       {NBSP}
       <View
-      style={[styles.slot, { width: metrics.slotWidth, height: metrics.slotHeight }]}
-      pointerEvents="none"
-      accessibilityElementsHidden
-      importantForAccessibility="no-hide-descendants"
-    >
-      <Sticker
-        uri={uri}
-        size={metrics.image}
-        tilt={tilt}
-        onError={() => setFailed(true)}
-        style={[styles.image, { left: metrics.gap, top: metrics.top }]}
-      />
+        style={[styles.slot, { width: metrics.slotWidth, height: metrics.slotHeight }]}
+        pointerEvents="none"
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <Sticker
+          uri={uri}
+          size={metrics.image}
+          tilt={tilt}
+          onError={() => setFailedUri(uri)}
+          style={[styles.image, { left: metrics.gap, top: metrics.top }]}
+        />
       </View>
     </>
   )

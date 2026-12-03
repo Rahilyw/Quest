@@ -27,12 +27,30 @@ function inlineCutoutMetrics({ fontSize, lineHeight, scale = 1 }) {
   }
 }
 
+const MAX_SCALE = 1.3
+
+/**
+ * The scale the sentence is drawn at: the system text size, smaller or larger, capped at 1.3
+ * (the sentence's maxFontSizeMultiplier). No floor: with small system text the line shrinks,
+ * so the sticker must shrink with it or it would spill into the lines above and below.
+ */
+function cutoutScale(fontScale) {
+  if (!Number.isFinite(fontScale) || fontScale <= 0) return 1
+  return Math.min(fontScale, MAX_SCALE)
+}
+
+/** A cutout that failed to load stays hidden only for that URL; a new URL gets a fresh try. */
+function showCutout(uri, failedUri) {
+  return Boolean(uri) && uri !== failedUri
+}
+
 /** Split a phrase so its last word can be glued to the sticker with a non-breaking space. */
 function glueLastWord(phrase) {
-  const words = String(phrase || '').trim().split(/\s+/).filter(Boolean)
+  // Ordinary whitespace only: a non-breaking space the author wrote ("5 km") stays glued.
+  const words = String(phrase || '').trim().split(/[ \t\r\n]+/).filter(Boolean)
   if (words.length === 0) return { lead: '', last: '' }
   const last = words.pop()
   return { lead: words.length ? `${words.join(' ')} ` : '', last }
 }
 
-module.exports = { inlineCutoutMetrics, glueLastWord, STICKER_TILTS }
+module.exports = { inlineCutoutMetrics, glueLastWord, STICKER_TILTS, cutoutScale, showCutout }
