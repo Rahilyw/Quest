@@ -2,7 +2,7 @@ import { StyleSheet, View } from 'react-native'
 import { BrandText } from '@/components/BrandText'
 import { Small, Title } from '@/components/ui/Text'
 import { chipDate, chipDaysLeft, daysLeftInVictoria } from '@/lib/thisWeekLabels'
-import { CATEGORY, COLOR, RADIUS, SPACE, withAlpha } from '@/lib/theme'
+import { CATEGORY, COLOR, RADIUS, SPACE } from '@/lib/theme'
 
 /** Wordmark, "This week!" and the date chip (Cutouts canvas, Main board). */
 export function WeekHeader({ now }: { now: Date }) {
@@ -33,12 +33,7 @@ export function WeekHeader({ now }: { now: Date }) {
 
 const styles = StyleSheet.create({
   wrap: { gap: SPACE.s3 },
-  wordmark: {
-    alignSelf: 'center',
-    textShadowColor: withAlpha(CATEGORY.fitness.color, 0.35),
-    textShadowRadius: 16,
-    textShadowOffset: { width: 0, height: 0 },
-  },
+  wordmark: { alignSelf: 'center' },
   row: {
     flexDirection: 'row',
     alignItems: 'flex-end',
