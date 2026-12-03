@@ -3,6 +3,7 @@
 import { useId, useRef, useState } from 'react'
 import { setQuestSticker } from '@/app/quests/actions'
 import { prepareStickerPhoto, STICKER_ACCEPT } from '@/lib/sticker-client'
+import { stickerUploaderState } from '@/lib/stickerUploaderState'
 import { theme } from '@/lib/theme'
 import StickerPreview from '@/components/StickerPreview'
 
@@ -18,6 +19,7 @@ export default function QuestCutoutUploader({
   initialUrl,
   initialAlt,
   onChange,
+  onPendingChange,
 }: {
   questId: string
   category: string
@@ -25,6 +27,8 @@ export default function QuestCutoutUploader({
   initialUrl: string | null | undefined
   initialAlt?: string | null
   onChange?: (url: string | null) => void
+  /** True while a photo is chosen but not yet made into a sticker. */
+  onPendingChange?: (pending: boolean) => void
 }) {
   const id = useId()
   const input = useRef<HTMLInputElement>(null)
@@ -53,6 +57,7 @@ export default function QuestCutoutUploader({
       }
       setUrl(result.cutout_url)
       setFile(null)
+      onPendingChange?.(false)
       if (input.current) input.current.value = ''
       onChange?.(result.cutout_url)
       const base = remove
@@ -69,7 +74,13 @@ export default function QuestCutoutUploader({
   }
 
   const altHint = questTitle ? `e.g. "Soft-serve cone, ${questTitle} quest"` : 'e.g. "Soft-serve cone, Beacon Drive-In quest"'
-  const canSave = !busy && alt.trim().length >= 3 && (file !== null || (url !== null && alt !== (initialAlt ?? '')))
+  const state = stickerUploaderState({
+    hasFile: file !== null,
+    alt,
+    hasUrl: url !== null,
+    altChanged: alt !== (initialAlt ?? ''),
+    busy,
+  })
 
   return (
     <div>
@@ -92,7 +103,9 @@ export default function QuestCutoutUploader({
           accept={STICKER_ACCEPT}
           disabled={busy}
           onChange={(e) => {
-            setFile(e.target.files?.[0] ?? null)
+            const next = e.target.files?.[0] ?? null
+            setFile(next)
+            onPendingChange?.(next !== null)
             setMessage(null)
           }}
         />
@@ -114,10 +127,10 @@ export default function QuestCutoutUploader({
           <button
             type="button"
             className="admin-btn admin-btn-primary"
-            disabled={!canSave}
+            disabled={!state.canSave}
             onClick={() => void submit(false)}
           >
-            {busy ? 'Making sticker…' : file ? (url ? 'Replace sticker' : 'Make sticker') : 'Save alt text'}
+            {state.label}
           </button>
           {url ? (
             <button
@@ -134,6 +147,11 @@ export default function QuestCutoutUploader({
             </button>
           ) : null}
         </div>
+        {state.hint && !message ? (
+          <p role="note" style={{ fontSize: 13, margin: 0, color: theme.textMuted }}>
+            {state.hint}
+          </p>
+        ) : null}
       </div>
       {message ? (
         <p
