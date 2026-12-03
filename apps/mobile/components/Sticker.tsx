@@ -32,9 +32,11 @@ export interface StickerProps {
   /** Not yet earned: a grey silhouette at 28%. */
   locked?: boolean
   style?: StyleProp<ImageStyle>
+  /** Called when the image fails to load, so a parent can drop its slot. */
+  onError?: () => void
 }
 
-export function Sticker({ uri, size, alt, tilt = 0, locked = false, style }: StickerProps) {
+export function Sticker({ uri, size, alt, tilt = 0, locked = false, style, onError }: StickerProps) {
   if (!uri) return null
   const points = typeof size === 'number' ? size : STICKER_SIZE[size]
   const t = clampTilt(tilt)
@@ -43,6 +45,7 @@ export function Sticker({ uri, size, alt, tilt = 0, locked = false, style }: Sti
     <Image
       source={{ uri }}
       resizeMode="contain"
+      onError={onError}
       style={[
         { width: points, height: points },
         t !== 0 ? { transform: [{ rotate: `${t}deg` }] } : null,

@@ -1,8 +1,10 @@
-import { Sticker } from '@/components/Sticker'
+import { useWindowDimensions } from 'react-native'
+import { InlineCutout } from '@/components/thisweek/InlineCutout'
 import { Sentence } from '@/components/ui/Text'
+import { glueLastWord, inlineCutoutMetrics, STICKER_TILTS } from '@/lib/inlineCutout'
 import type { PickedQuest } from '@/lib/thisWeek'
 import { greetingLine, sentenceJoiner } from '@/lib/thisWeekLabels'
-import { COLOR } from '@/lib/theme'
+import { COLOR, TYPE } from '@/lib/theme'
 
 export type WeekSentenceState = 'loading' | 'error' | 'ready'
 
@@ -13,41 +15,67 @@ interface Props {
   onOpen: (questId: string) => void
 }
 
+const NBSP = ' '
+const MAX_SCALE = 1.3
+
 /**
- * "Hi Rahil! Today you could go for a run down Dallas Road [sticker], …".
- * Each phrase is the tap target; its sticker is decorative.
+ * "Hi Rahil! Today you could picnic in Beacon Hill Park [sticker], grab a matcha at Habit
+ * Coffee [sticker] …": Replay-sized, with each quest's real cutout sitting in the line like a
+ * word, one line tall and glued to the phrase's last word so it never starts a line alone.
+ * Each phrase is the tap target; its sticker is decorative. A quest with no cutout shows none.
  */
 export function WeekSentence({ name, picked, state, onOpen }: Props) {
-  if (state === 'loading') return <Sentence color={COLOR.inkFaint}>Finding this week…</Sentence>
+  const { fontScale } = useWindowDimensions()
+  const metrics = inlineCutoutMetrics({ ...TYPE.weekSentence, scale: Math.min(Math.max(fontScale, 1), MAX_SCALE) })
+
+  if (state === 'loading') {
+    return (
+      <Sentence color={COLOR.inkFaint} style={TYPE.weekSentence} maxFontSizeMultiplier={MAX_SCALE}>
+        Finding this week…
+      </Sentence>
+    )
+  }
   if (state === 'error') {
-    return <Sentence color={COLOR.inkFaint}>Couldn’t load this week. Pull to try again.</Sentence>
+    return (
+      <Sentence color={COLOR.inkFaint} style={TYPE.weekSentence} maxFontSizeMultiplier={MAX_SCALE}>
+        Couldn’t load this week. Pull to try again.
+      </Sentence>
+    )
   }
   if (picked.length === 0) {
-    return <Sentence color={COLOR.inkFaint}>{`Hi ${name}! Nothing new near you this week.`}</Sentence>
+    return (
+      <Sentence color={COLOR.inkFaint} style={TYPE.weekSentence} maxFontSizeMultiplier={MAX_SCALE}>
+        {`Hi ${name}! Nothing new near you this week.`}
+      </Sentence>
+    )
   }
   return (
-    <Sentence color={COLOR.inkFaint}>
+    <Sentence color={COLOR.inkFaint} style={TYPE.weekSentence} maxFontSizeMultiplier={MAX_SCALE}>
       {greetingLine(name)}
       {picked.map((item, index) => {
         const joiner = sentenceJoiner(index, picked.length)
+        const { lead, last } = glueLastWord(item.phrase)
+        const cutout = item.quest.cutout_url
         return (
-          <Sentence key={item.quest.id} color={COLOR.inkFaint}>
+          <Sentence key={item.quest.id} color={COLOR.inkFaint} style={TYPE.weekSentence}>
             {joiner}
             <Sentence
               color={COLOR.white}
+              style={TYPE.weekSentence}
               onPress={() => onOpen(item.quest.id)}
               accessibilityRole="link"
               accessibilityLabel={item.phrase}
               suppressHighlighting
             >
-              {item.phrase}
+              {lead}
+              {last}
+              {cutout ? (
+                <>
+                  {NBSP}
+                  <InlineCutout uri={cutout} tilt={STICKER_TILTS[index % 2]} metrics={metrics} />
+                </>
+              ) : null}
             </Sentence>
-            {item.quest.cutout_url ? (
-              <>
-                {' '}
-                <Sticker uri={item.quest.cutout_url} size="inline" tilt={index % 2 === 0 ? -6 : 6} />
-              </>
-            ) : null}
           </Sentence>
         )
       })}
