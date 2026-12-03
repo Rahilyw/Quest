@@ -14,6 +14,13 @@
       "runtimeArgs": ["expo", "start", "--web", "--port", "8090", "--clear"],
       "cwd": "apps/mobile",
       "port": 8090
+    },
+    {
+      "name": "admin",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "dev"],
+      "cwd": "apps/admin",
+      "port": 3000
     }
   ]
 }
