@@ -9,6 +9,7 @@ import { QuestScheduleFields } from '@/components/QuestScheduleFields'
 import { normalizeSchedule, vancouverInputToIso, vancouverInputValue } from '@/lib/schedule'
 import GeofenceEditor, { type GeofenceType } from '@/components/GeofenceEditor'
 import QuestCutoutUploader from '@/components/QuestCutoutUploader'
+import { pendingStickerError } from '@/lib/stickerUploaderState'
 import QuestCoverPicker, { type CoverPickerValue } from '@/components/QuestCoverPicker'
 import {
   areasToRpcPayload,
@@ -80,6 +81,7 @@ function EditForm({ quest, onSave, onCancel }: { quest: Quest; onSave: (updated:
   })
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [stickerPending, setStickerPending] = useState(false)
 
   function set<K extends keyof EditFormState>(field: K, value: EditFormState[K]) {
     setForm((prev) => ({ ...prev, [field]: value }))
@@ -88,6 +90,12 @@ function EditForm({ quest, onSave, onCancel }: { quest: Quest; onSave: (updated:
   async function handleSave(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
+
+    const pending = pendingStickerError(stickerPending)
+    if (pending) {
+      setError(pending)
+      return
+    }
 
     if (form.geofence_type === 'multi') {
       const multiErr = validateMultiAreas(form.multi_areas)
@@ -176,6 +184,7 @@ function EditForm({ quest, onSave, onCancel }: { quest: Quest; onSave: (updated:
             questTitle={quest.title}
             initialUrl={quest.cutout_url}
             initialAlt={quest.cutout_alt}
+            onPendingChange={setStickerPending}
           />
         </div>
 

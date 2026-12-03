@@ -315,6 +315,19 @@ label {
   border-color: rgba(28, 25, 21, 0.25);
 }
 
+/* A disabled button must look disabled: without this it kept full colour and the pointer
+   cursor, so "Make sticker" looked ready and silently ignored clicks. */
+.admin-btn:disabled,
+.admin-btn:disabled:hover,
+.admin-btn:disabled:active {
+  opacity: 0.4;
+  cursor: not-allowed;
+  transform: none;
+}
+.admin-btn-primary:disabled:hover {
+  background: var(--admin-primary);
+}
+
 input,
 select,
 textarea {

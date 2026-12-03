@@ -7,3 +7,6 @@ export declare const OUTPUT_LONG_SIDE: number
 export declare function processSticker(
   input: Buffer
 ): Promise<{ buffer: Buffer; width: number; height: number; warnings: string[] }>
+export declare function peelStickerEdge(
+  input: Buffer
+): Promise<{ buffer: Buffer; width: number; height: number } | null>

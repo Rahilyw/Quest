@@ -47,7 +47,7 @@ export interface Quest {
   boundary_geojson?: PolygonGeometry | null
   /** Child areas when geofence_type is multi */
   quest_geofences?: QuestGeofenceLocation[] | null
-  /** WebP cutout asset with pre-baked shadow (migration 032). */
+  /** WebP cutout of the quest's object, shown as it is (migration 032). */
   cutout_url?: string | null
   /** Alt text for the quest sticker (migration 044). */
   cutout_alt?: string | null

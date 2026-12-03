@@ -2,14 +2,16 @@
  * Sticker pipeline (BRAND.md §6, "Processing (on upload)").
  *
  * Turns a real photo of one object (plain contrasting backdrop, or an already
- * transparent PNG/WebP) into a die-cut sticker:
+ * transparent PNG/WebP) into a cut-out sticker:
  *
  *   1. Remove the backdrop: region-grow it in from the image edges with a small
  *      colour tolerance (or use the existing alpha when the photo has one).
  *   2. Keep the largest object; fill small enclosed holes; smooth the outline.
- *   3. Add a warm-white (#FFFDFA) die-cut edge, about 4% of the long side.
- *   4. Bake a soft shadow under the edge: 0 4px 10px rgba(28,25,21,.22).
- *   5. Trim, pad, resize to 600px on the long side, encode as WebP with alpha.
+ *   3. Fit the object, as it is, to 600px on the long side with a 4px clear
+ *      margin, and encode it as WebP with alpha. No white edge and no shadow.
+ *
+ * Stickers uploaded before December 2026 had a warm-white edge and a shadow baked
+ * in; peelStickerEdge() trims those off (scripts/peel-sticker-edges.js).
  *
  * Plain CommonJS so the admin server action and `scripts/make-cutout.js` share
  * one implementation. Pixel work happens in JS on raw buffers (sharp applies its
@@ -21,13 +23,13 @@
 
 const OUTPUT_LONG_SIDE = 600
 const WORK_LONG_SIDE = 1400
-const EDGE_FRACTION = 0.04
-const EDGE_RGB = [0xff, 0xfd, 0xfa]
-const SHADOW_RGB = [0x1c, 0x19, 0x15]
-const SHADOW_OPACITY = 0.22
-const SHADOW_OFFSET_Y = 4
-const SHADOW_BLUR = 10 // CSS blur radius; Gaussian sigma is half of it
-const PAD = 20
+const MARGIN = 4
+// The warm-white edge older stickers had baked in: a band about 24px wide at 600px.
+const OLD_EDGE_RGB = [0xff, 0xfd, 0xfa]
+const PEEL_DEPTH = 25
+// How close to the edge's warm white a pixel must be to count as edge (lossy WebP
+// keeps it within about 2 levels; an object's own pale pixels sit 20+ away).
+const PEEL_WHITE = 8
 
 const ACCEPTED_TYPES = ['image/png', 'image/jpeg', 'image/webp']
 const MAX_INPUT_BYTES = 15 * 1024 * 1024
@@ -260,6 +262,141 @@ function distanceToShape(inside, w, h) {
   return grid
 }
 
+/**
+ * Fit a cut-out (straight RGBA) to 600px on its long side inside a 4px clear margin,
+ * and encode it as WebP with alpha.
+ */
+async function encodeSticker(rgba, w, h) {
+  const sharp = loadSharp()
+  const inner = OUTPUT_LONG_SIDE - 2 * MARGIN
+  const scale = inner / Math.max(w, h)
+  const ow = Math.max(1, Math.round(w * scale))
+  const oh = Math.max(1, Math.round(h * scale))
+  // Resize premultiplied, so the colour under clear pixels (the old backdrop) can't
+  // tint the outline. Told the input is premultiplied, sharp hands back straight alpha.
+  const pre = Buffer.alloc(w * h * 4)
+  for (let i = 0; i < w * h; i++) {
+    const a = rgba[i * 4 + 3] / 255
+    pre[i * 4] = Math.round(rgba[i * 4] * a)
+    pre[i * 4 + 1] = Math.round(rgba[i * 4 + 1] * a)
+    pre[i * 4 + 2] = Math.round(rgba[i * 4 + 2] * a)
+    pre[i * 4 + 3] = rgba[i * 4 + 3]
+  }
+  const sized = await sharp(pre, { raw: { width: w, height: h, channels: 4, premultiplied: true } })
+    .resize(ow, oh, { fit: 'fill', kernel: 'lanczos3' })
+    .raw()
+    .toBuffer()
+  const result = await sharp(sized, { raw: { width: ow, height: oh, channels: 4 } })
+    .extend({ top: MARGIN, bottom: MARGIN, left: MARGIN, right: MARGIN, background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .webp({ quality: 88, alphaQuality: 100, effort: 5 })
+    .toBuffer({ resolveWithObject: true })
+  return { buffer: result.data, width: result.info.width, height: result.info.height }
+}
+
+/**
+ * Trim the warm-white edge and shadow off a sticker made before December 2026.
+ * The edge was a band about 24px wide all round the object, so everything less than
+ * PEEL_DEPTH px in from the outline goes (small notches the band filled stay filled).
+ * Returns null, changing nothing, when the sticker doesn't have that edge: the band
+ * isn't mostly warm white, or there's no dark shadow just outside it.
+ *
+ * @param {Buffer} input  A sticker WebP/PNG.
+ * @returns {Promise<{ buffer: Buffer, width: number, height: number } | null>}
+ */
+async function peelStickerEdge(input) {
+  const sharp = loadSharp()
+  const { data: px, info } = await sharp(input, SHARP_INPUT_OPTIONS)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const w = info.width
+  const h = info.height
+  const n = w * h
+  const outside = new Uint8Array(n)
+  for (let i = 0; i < n; i++) outside[i] = px[i * 4 + 3] < 128 ? 1 : 0
+  // For a solid pixel: how far in from the outline it sits.
+  const depth = distanceToShape(outside, w, h)
+
+  let band = 0
+  let white = 0
+  let rim = 0
+  let dark = 0
+  for (let i = 0; i < n; i++) {
+    const a = px[i * 4 + 3]
+    if (!outside[i] && depth[i] >= 3 && depth[i] <= 18) {
+      band++
+      if (dist2(px, i, OLD_EDGE_RGB[0], OLD_EDGE_RGB[1], OLD_EDGE_RGB[2]) <= 24 * 24) white++
+    } else if (a > 4 && a < 100) {
+      rim++
+      if (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2] < 3 * 90) dark++
+    }
+  }
+  if (band === 0 || white / band < 0.9 || rim === 0 || dark / rim < 0.5) return null
+
+  // What goes: the outside, the band, and any edge white joined to them. The band
+  // also filled small notches (between ice cubes, inside a handle) deeper than the
+  // band; flooding in from outside through pixels of the edge's exact warm white
+  // reaches those. The object's own whites are rarely that exact colour.
+  const removed = new Uint8Array(n)
+  const queue = new Int32Array(n)
+  let head = 0
+  let tail = 0
+  for (let i = 0; i < n; i++) {
+    if (outside[i] || depth[i] <= PEEL_DEPTH) {
+      removed[i] = 1
+      queue[tail++] = i
+    }
+  }
+  while (head < tail) {
+    const i = queue[head++]
+    const x = i % w
+    const next = [x > 0 ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]
+    for (const j of next) {
+      if (j < 0 || j >= n || removed[j]) continue
+      if (dist2(px, j, OLD_EDGE_RGB[0], OLD_EDGE_RGB[1], OLD_EDGE_RGB[2]) > PEEL_WHITE * PEEL_WHITE) continue
+      removed[j] = 1
+      queue[tail++] = j
+    }
+  }
+  // Keep what lies more than 1.5px from anything removed: that drops the pixels
+  // blended between the edge and the object, and softens the new outline.
+  const clear = distanceToShape(removed, w, h)
+
+  let minX = w
+  let minY = h
+  let maxX = -1
+  let maxY = -1
+  const alpha = new Uint8Array(n)
+  for (let i = 0; i < n; i++) {
+    if (removed[i]) continue
+    const k = clear[i] - 1.5
+    if (k <= 0) continue
+    alpha[i] = Math.round(Math.min(1, k) * px[i * 4 + 3])
+    const x = i % w
+    const y = (i - x) / w
+    if (x < minX) minX = x
+    if (x > maxX) maxX = x
+    if (y < minY) minY = y
+    if (y > maxY) maxY = y
+  }
+  if (maxX < 0) return null
+
+  const cw = maxX - minX + 1
+  const ch = maxY - minY + 1
+  const crop = Buffer.alloc(cw * ch * 4)
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const s = (minY + y) * w + (minX + x)
+      const t = (y * cw + x) * 4
+      crop[t] = px[s * 4]
+      crop[t + 1] = px[s * 4 + 1]
+      crop[t + 2] = px[s * 4 + 2]
+      crop[t + 3] = alpha[s]
+    }
+  }
+  return encodeSticker(crop, cw, ch)
+}
+
 // ─── Pipeline ────────────────────────────────────────────────────────────────
 
 /**
@@ -351,9 +488,23 @@ async function processSticker(input) {
   let maxX = -1
   let maxY = -1
   const objAlpha = new Uint8Array(n)
+  for (let i = 0; i < n; i++) objAlpha[i] = smooth[i] >= 128 ? (transparentInput ? px[i * 4 + 3] : 255) : 0
+  // Cut from a photo, the outline pixels are part backdrop (a blue table tints the
+  // object's rim blue), so drop one pixel all round. A transparent upload's own
+  // alpha is already clean.
+  if (!transparentInput) {
+    const rim = []
+    for (let i = 0; i < n; i++) {
+      if (!objAlpha[i]) continue
+      const x = i % w
+      if (x === 0 || x === w - 1 || i < w || i >= n - w || !objAlpha[i - 1] || !objAlpha[i + 1] || !objAlpha[i - w] || !objAlpha[i + w]) {
+        rim.push(i)
+      }
+    }
+    for (const i of rim) objAlpha[i] = 0
+  }
   for (let i = 0; i < n; i++) {
-    const a = smooth[i] >= 128 ? (transparentInput ? px[i * 4 + 3] : 255) : 0
-    objAlpha[i] = a
+    const a = objAlpha[i]
     if (a > 0) {
       const x = i % w
       const y = (i - x) / w
@@ -380,120 +531,14 @@ async function processSticker(input) {
     }
   }
 
-  // 3. Lay out at output scale: object + white edge + shadow padding = 600.
-  const edge = Math.round(OUTPUT_LONG_SIDE * EDGE_FRACTION)
-  const objLong = OUTPUT_LONG_SIDE - 2 * (edge + PAD)
-  const scale = objLong / Math.max(cw, ch)
-  const ow = Math.max(1, Math.round(cw * scale))
-  const oh = Math.max(1, Math.round(ch * scale))
-  const obj = await sharp(crop, { raw: { width: cw, height: ch, channels: 4 } })
-    .resize(ow, oh, { fit: 'fill', kernel: 'lanczos3' })
-    .raw()
-    .toBuffer()
-
-  const W = ow + 2 * (edge + PAD)
-  const H = oh + 2 * (edge + PAD) + SHADOW_OFFSET_Y
-  const ox = edge + PAD
-  const oy = edge + PAD
-  const N = W * H
-
-  // Die-cut edge: everything within `edge` px of the object, anti-aliased.
-  const inside = new Uint8Array(N)
-  for (let y = 0; y < oh; y++) {
-    for (let x = 0; x < ow; x++) {
-      if (obj[(y * ow + x) * 4 + 3] >= 128) inside[(oy + y) * W + ox + x] = 1
-    }
-  }
-  const dist = distanceToShape(inside, W, H)
-  const edgeAlpha = new Float32Array(N)
-  for (let i = 0; i < N; i++) {
-    const a = edge + 0.5 - dist[i]
-    edgeAlpha[i] = a <= 0 ? 0 : a >= 1 ? 1 : a
-  }
-
-  // 4. Shadow: the edge shape, offset 4px down, blurred (sigma = blur / 2).
-  const shadowSrc = Buffer.alloc(N)
-  for (let y = 0; y < H; y++) {
-    const sy = y - SHADOW_OFFSET_Y
-    if (sy < 0) continue
-    for (let x = 0; x < W; x++) shadowSrc[y * W + x] = Math.round(edgeAlpha[sy * W + x] * 255)
-  }
-  const shadow = await sharp(shadowSrc, { raw: { width: W, height: H, channels: 1 } })
-    .blur(SHADOW_BLUR / 2)
-    .extractChannel(0)
-    .raw()
-    .toBuffer()
-
-  // Composite: shadow, then white edge, then the object (straight alpha "over").
-  const out = Buffer.alloc(N * 4)
-  for (let i = 0; i < N; i++) {
-    // shadow layer
-    let a = (shadow[i] / 255) * SHADOW_OPACITY
-    let r = SHADOW_RGB[0] * a
-    let g = SHADOW_RGB[1] * a
-    let b = SHADOW_RGB[2] * a
-    // white edge over it
-    const ea = edgeAlpha[i]
-    r = EDGE_RGB[0] * ea + r * (1 - ea)
-    g = EDGE_RGB[1] * ea + g * (1 - ea)
-    b = EDGE_RGB[2] * ea + b * (1 - ea)
-    a = ea + a * (1 - ea)
-    // object over both
-    const x = i % W
-    const y = (i - x) / W
-    const lx = x - ox
-    const ly = y - oy
-    if (lx >= 0 && ly >= 0 && lx < ow && ly < oh) {
-      const j = (ly * ow + lx) * 4
-      const oa = obj[j + 3] / 255
-      if (oa > 0) {
-        r = obj[j] * oa + r * (1 - oa)
-        g = obj[j + 1] * oa + g * (1 - oa)
-        b = obj[j + 2] * oa + b * (1 - oa)
-        a = oa + a * (1 - oa)
-      }
-    }
-    // premultiplied → straight
-    if (a > 0) {
-      out[i * 4] = Math.round(r / a)
-      out[i * 4 + 1] = Math.round(g / a)
-      out[i * 4 + 2] = Math.round(b / a)
-      out[i * 4 + 3] = Math.round(a * 255)
-    }
-  }
-
-  // 5. Trim to the visible sticker plus a 4px margin, fit 600 on the long side.
-  let tx0 = W
-  let ty0 = H
-  let tx1 = -1
-  let ty1 = -1
-  for (let y = 0; y < H; y++) {
-    for (let x = 0; x < W; x++) {
-      if (out[(y * W + x) * 4 + 3] > 2) {
-        if (x < tx0) tx0 = x
-        if (x > tx1) tx1 = x
-        if (y < ty0) ty0 = y
-        if (y > ty1) ty1 = y
-      }
-    }
-  }
-  const m = 4
-  tx0 = Math.max(0, tx0 - m)
-  ty0 = Math.max(0, ty0 - m)
-  tx1 = Math.min(W - 1, tx1 + m)
-  ty1 = Math.min(H - 1, ty1 + m)
-
-  const result = await sharp(out, { raw: { width: W, height: H, channels: 4 } })
-    .extract({ left: tx0, top: ty0, width: tx1 - tx0 + 1, height: ty1 - ty0 + 1 })
-    .resize({ width: OUTPUT_LONG_SIDE, height: OUTPUT_LONG_SIDE, fit: 'inside' })
-    .webp({ quality: 88, alphaQuality: 100, effort: 5 })
-    .toBuffer({ resolveWithObject: true })
-
-  return { buffer: result.data, width: result.info.width, height: result.info.height, warnings }
+  // 3. Fit the object to 600px on its long side and encode it as it is: no edge, no shadow.
+  const result = await encodeSticker(crop, cw, ch)
+  return { ...result, warnings }
 }
 
 module.exports = {
   processSticker,
+  peelStickerEdge,
   StickerError,
   ACCEPTED_TYPES,
   MAX_INPUT_BYTES,

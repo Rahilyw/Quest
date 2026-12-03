@@ -1,5 +1,5 @@
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native'
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useRouter } from 'expo-router'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { CitySheet } from '@/components/thisweek/CitySheet'
@@ -38,6 +38,11 @@ export default function ThisWeekScreen() {
   )
   const name = greetingName(profile?.username)
   const ready = !week.loading && !week.error
+  const [refreshKey, setRefreshKey] = useState(0)
+  const onRefresh = useCallback(() => {
+    setRefreshKey((k) => k + 1)
+    return week.refresh()
+  }, [week.refresh])
 
   const seenDrop = useRef(false)
   useEffect(() => {
@@ -60,7 +65,7 @@ export default function ThisWeekScreen() {
         refreshControl={
           <RefreshControl
             refreshing={week.refreshing}
-            onRefresh={week.refresh}
+            onRefresh={onRefresh}
             tintColor={COLOR.white}
             colors={[COLOR.white]}
             progressViewOffset={insets.top}
@@ -75,6 +80,7 @@ export default function ThisWeekScreen() {
             picked={week.picked}
             state={week.loading ? 'loading' : week.error ? 'error' : 'ready'}
             onOpen={(id) => router.push(`/quest/${id}?source=this-week`)}
+            refreshKey={refreshKey}
           />
           {ready && week.picked.length > 0 ? (
             <PickedFromPill

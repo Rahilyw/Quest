@@ -97,6 +97,8 @@ export const FONT = {
 export const TYPE = {
   title: { fontFamily: FONT.black, fontSize: 40, lineHeight: 40, letterSpacing: -1.6 },
   sentence: { fontFamily: FONT.bold, fontSize: 24, lineHeight: 31, letterSpacing: -0.5 },
+  /** The This week sentence: Replay-sized; its 44pt line is exactly one inline sticker tall (BRAND.md §6). */
+  weekSentence: { fontFamily: FONT.black, fontSize: 30, lineHeight: 44, letterSpacing: -0.8 },
   heading: { fontFamily: FONT.black, fontSize: 20, lineHeight: 26, letterSpacing: -0.4 },
   body: { fontFamily: FONT.regular, fontSize: 16, lineHeight: 24 },
   bodyStrong: { fontFamily: FONT.bold, fontSize: 16, lineHeight: 24 },

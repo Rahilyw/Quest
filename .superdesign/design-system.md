@@ -39,7 +39,7 @@ Anti-references: no AR neon (Pokemon GO), no mascots or confetti (Duolingo), no 
 
 ## Three kinds of picture
 - The place: full-bleed rectangle photo of the real location.
-- The sticker: a die-cut photographed object with a white edge and soft baked shadow, tilted -12 to +12 degrees. Peeks out of bubbles and folders.
+- The sticker: a photographed object cut out of its photo, shown as it is (no edge, no shadow), tilted -12 to +12 degrees. Peeks out of bubbles and folders.
 - The pillow: a bulged squircle (about 8:9) with a 2px edge. It ONLY ever frames a real player's photo or selfie.
 
 ## Signature patterns

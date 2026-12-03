@@ -5,7 +5,7 @@
     "dev": "next dev -p 3000",
     "build": "next build",
     "start": "next start -p 3000",
-    "test": "node __tests__/pilotFallback.test.js && node __tests__/adminHardening.test.js"
+    "test": "node __tests__/pilotFallback.test.js && node __tests__/adminHardening.test.js && node __tests__/stickerUploader.test.js && node __tests__/stickerPipeline.test.js"
   },
   "dependencies": {
     "@quest/db-types": "1.0.0",
