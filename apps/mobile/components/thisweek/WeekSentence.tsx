@@ -15,7 +15,6 @@ interface Props {
   onOpen: (questId: string) => void
 }
 
-const NBSP = ' '
 const MAX_SCALE = 1.3
 
 /**
@@ -69,12 +68,7 @@ export function WeekSentence({ name, picked, state, onOpen }: Props) {
             >
               {lead}
               {last}
-              {cutout ? (
-                <>
-                  {NBSP}
-                  <InlineCutout uri={cutout} tilt={STICKER_TILTS[index % 2]} metrics={metrics} />
-                </>
-              ) : null}
+              {cutout ? <InlineCutout uri={cutout} tilt={STICKER_TILTS[index % 2]} metrics={metrics} /> : null}
             </Sentence>
           </Sentence>
         )

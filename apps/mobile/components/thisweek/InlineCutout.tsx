@@ -11,11 +11,19 @@ import { StyleSheet, View } from 'react-native'
 import { Sticker } from '@/components/Sticker'
 import type { InlineCutoutMetrics } from '@/lib/inlineCutout'
 
+const NBSP = '\u00A0'
+
+/**
+ * Rendered inside a Text: the leading non-breaking space glues the sticker to the word before
+ * it, and it goes away with the sticker if the image fails, so no stray space is left behind.
+ */
 export function InlineCutout({ uri, tilt, metrics }: { uri: string; tilt: number; metrics: InlineCutoutMetrics }) {
   const [failed, setFailed] = useState(false)
   if (failed) return null
   return (
-    <View
+    <>
+      {NBSP}
+      <View
       style={[styles.slot, { width: metrics.slotWidth, height: metrics.slotHeight }]}
       pointerEvents="none"
       accessibilityElementsHidden
@@ -28,7 +36,8 @@ export function InlineCutout({ uri, tilt, metrics }: { uri: string; tilt: number
         onError={() => setFailed(true)}
         style={[styles.image, { left: metrics.gap, top: metrics.top }]}
       />
-    </View>
+      </View>
+    </>
   )
 }
 
