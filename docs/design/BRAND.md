@@ -1,8 +1,8 @@
 # Quest! Brand & Design Specification
 
 **Direction:** Cutouts
-**Revised Nov 12, 2026:** cut-outs are now **stickers** (real uploaded photos with a white
-die-cut edge, never drawn or generated), the main rewards are **badges, medals and trophies**,
+**Revised Nov 12, 2026:** cut-outs are now **stickers** (real uploaded photos, cut out and
+shown as they are, never drawn or generated), the main rewards are **badges, medals and trophies**,
 players decorate their own page with stickers, and the drawn sprite cast is retired. §2, §6, §6b,
 §6c, §7, §8 and §13 below reflect this.
 **Status:** Approved Nov 7, 2026. This is the source of truth for the app's look, feel and
@@ -39,8 +39,8 @@ big friendly type, flat saturated colour shapes, and real objects cut out and la
 
 Every quest has one object: the thing you hold, eat or ride when you do it. A flat white from
 Moss Street Market, soft-serve from Beacon Drive-In, a harbour ferry, your runners on Dallas
-Road. Each object is photographed for real and uploaded as a **sticker**: cut out, with a white
-die-cut edge and a soft shadow, so screens feel like a sticker sheet of things you could go and
+Road. Each object is photographed for real and uploaded as a **sticker**: cut out of its photo
+and shown as it is, so screens feel like a sticker sheet of things you could go and
 touch this week.
 
 Quest! is a weekly game whose rule is "earned there": the geofence is the proof, and the
@@ -199,7 +199,6 @@ Rules:
 | Lift | `0 10px 24px -14px rgba(60,40,20,.3)` | Cards on paper |
 | Float | `0 8px 20px rgba(0,0,0,.14)` | Floating tab bar, avatar button |
 | Stack | `0 8px 16px rgba(0,0,0,.10)` | Each speech bubble over the next |
-| Sticker | Baked into the image under the white edge (§6) | Every sticker |
 
 No blur effects anywhere. They caused the Android haze and cost performance.
 
@@ -212,7 +211,7 @@ Each kind of image has one shape and one job, so a glance says what you're looki
 | Picture | Shape | Job | Source |
 |---|---|---|---|
 | **The place** | Full-bleed rectangle, no radius at screen edges | Shows where the quest happens | Shot on location for Quest! (`quests.cover_image_url`), credited `Photo: Quest!` |
-| **The sticker** | Die-cut: the object, a white edge and a baked shadow | Makes a quest feel real; decorates the week and your page | §6 |
+| **The sticker** | Cut out: the object as it is, no edge or shadow | Makes a quest feel real; decorates the week and your page | §6 |
 | **The pillow** | Bulged squircle (Instants-style) with a 2px ink edge, or warm-white edge on dark | A person's proof photo, and their selfie in its corner | `completions.photo_url`, `completions.selfie_url` |
 
 Rules:
@@ -233,7 +232,7 @@ Two layers sit on top of the photos. Each has one job.
 
 | Layer | What | Job | Collectible |
 |---|---|---|---|
-| **Stickers** | Photographed objects, uploaded with a white die-cut edge (§6) | Wow, and decorating your page | Yes: earned stickers go in your drawer |
+| **Stickers** | Photographed objects, cut out of their photos (§6) | Wow, and decorating your page | Yes: earned stickers go in your drawer |
 | **Scraps** | Torn paper labels, washi tape, pen marks (ring, arrow, underline, sparkle) | Pointing at what matters | Never |
 
 Rewards (badges, medals, trophies) are not a collage layer; see §6c.
@@ -274,11 +273,12 @@ The signature element. Every quest gets one sticker; admins can add more to a st
 
 ### Processing (on upload)
 
-1. Remove the backdrop to transparency; keep the largest object; close small holes.
-2. Add the white die-cut edge (`#FFFDFA`, about 4% of the long side, so it still reads at 48px).
-3. Bake a soft shadow under the edge: `0 4px 10px rgba(28,25,21,.22)`.
-4. Trim, pad, resize to 600px on the long edge.
-5. Store as WebP with alpha in the `quest-cutouts` bucket; `quests.cutout_url` points to it.
+1. Remove the backdrop to transparency; keep the largest object; close small holes; drop the
+   one-pixel rim where the photo blends object and backdrop.
+2. Keep the object as it is: no white edge and no shadow (owner's call, December 2026).
+   Stickers made before then had both baked in; `scripts/peel-sticker-edges.js` trims them.
+3. Trim, resize to 600px on the long edge with a 4px clear margin.
+4. Store as WebP with alpha in the `quest-cutouts` bucket; `quests.cutout_url` points to it.
 
 A quest without a sticker shows **no sticker**: no category default, no icon tile.
 

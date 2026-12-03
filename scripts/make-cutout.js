@@ -8,9 +8,8 @@
  *
  * Same treatment as the admin uploader (apps/admin/lib/sticker-pipeline.js):
  * remove the plain backdrop (or use the photo's transparency), keep the largest
- * object, close small holes, add a #FFFDFA die-cut edge (~4% of the long side),
- * bake a 0 4px 10px rgba(28,25,21,.22) shadow, trim, and write a 600px WebP
- * with alpha.
+ * object, close small holes, and write it as it is (no edge, no shadow) as a
+ * 600px WebP with alpha.
  *
  * Use real photos only: no stock images, drawings, AI images or brand logos.
  * Normally you don't need this script; upload the photo on the quest's admin
@@ -36,7 +35,7 @@ ARGUMENTS
   output.webp  Destination. Defaults to <photo-basename>.sticker.webp beside it.
 
 OUTPUT
-  600px (long side) WebP with alpha: die-cut white edge and baked shadow.
+  600px (long side) WebP with alpha: the cut-out object, no edge or shadow.
 `.trim())
   process.exit(process.argv[2] ? 0 : 1)
 }

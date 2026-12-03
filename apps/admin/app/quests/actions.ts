@@ -638,8 +638,8 @@ export async function updateQuest(
 }
 
 // ─── Stickers (BRAND.md §6; migrations 032 and 044) ─────────────────────────
-// The admin uploads a real photo; the server cuts it out, adds the die-cut edge
-// and shadow (lib/sticker-pipeline.js) and stores a 600px WebP. The quest's
+// The admin uploads a real photo; the server cuts the object out as it is
+// (lib/sticker-pipeline.js) and stores a 600px WebP. The quest's
 // row in `stickers` follows quests.cutout_url through a trigger (044).
 
 export type QuestStickerResult =

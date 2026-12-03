@@ -1,7 +1,7 @@
 /**
- * Sticker — a real photographed object with a white die-cut edge and a baked
- * shadow (BRAND.md §6). The admin uploads the photo; the server bakes the edge
- * and shadow into a 600px WebP, so this component only places the image.
+ * Sticker — a real photographed object, cut out of its photo and shown as it is,
+ * with no edge or shadow (BRAND.md §6). The admin uploads the photo; the server
+ * cuts it out into a 600px WebP, so this component only places the image.
  *
  * A quest without a sticker shows no sticker: this renders nothing when `uri`
  * is empty. There is no category default and no icon tile.

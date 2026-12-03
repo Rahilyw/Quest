@@ -9,8 +9,8 @@ import StickerPreview from '@/components/StickerPreview'
 
 /**
  * The quest's sticker (BRAND.md §6). The admin uploads a real photo of the
- * quest's object; the server cuts it out, adds the white die-cut edge and the
- * shadow, and saves it on the quest. Alt text is required.
+ * quest's object; the server cuts it out and saves the object as it is (no edge,
+ * no shadow) on the quest. Alt text is required.
  */
 export default function QuestCutoutUploader({
   questId,
@@ -89,7 +89,7 @@ export default function QuestCutoutUploader({
       </label>
       <p style={{ color: theme.textMuted, fontSize: 13, margin: '0 0 10px', maxWidth: 520 }}>
         Upload a real photo of the quest&apos;s object, taken at the place, on a plain backdrop (or a
-        transparent PNG). We cut it out and add the white edge. No stock photos, drawings, AI images
+        transparent PNG). We cut it out and keep it as it is. No stock photos, drawings, AI images
         or brand logos.
       </p>
 

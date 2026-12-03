@@ -151,8 +151,8 @@ function NewStickerForm({ badges, onDone }: { badges: StickerLibrary['badges']; 
     <form ref={form} onSubmit={onSubmit} className="admin-card" style={{ display: 'grid', gap: 12, maxWidth: 560 }}>
       <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800 }}>Add a library sticker</h2>
       <p style={{ margin: 0, color: theme.textMuted, fontSize: 13 }}>
-        A real photo of one object, on a plain backdrop or already transparent. We cut it out and add the
-        white edge. No stock photos, drawings, AI images or brand logos. Quest stickers are added on each
+        A real photo of one object, on a plain backdrop or already transparent. We cut it out and keep it
+        as it is. No stock photos, drawings, AI images or brand logos. Quest stickers are added on each
         quest&apos;s page.
       </p>
       <div>

@@ -1,5 +1,5 @@
 /**
- * A quest's die-cut sticker sitting inside the This week sentence like a word.
+ * A quest's cut-out sticker sitting inside the This week sentence like a word.
  *
  * The slot is a cap-height inline View, so it sits on the text baseline on every platform and
  * takes the sticker's width (plus a gap either side) in the line. The sticker is absolutely
